@@ -42,6 +42,13 @@
           <option value="">Tutti i referenti</option>
           <option value="nessuno">Senza referente</option>
         </select>
+        <select class="form-control" id="filter-kind" style="width:auto">
+          <option value="">Aziende e privati</option>
+          <option value="business">Solo aziende</option>
+          <option value="individual">Solo privati</option>
+          <option value="unknown">Da classificare</option>
+        </select>
+        <button class="btn btn-ghost" id="btn-classifica" onclick="apriClassifica()">Da classificare</button>
         <button class="btn btn-accent" id="btn-add">+ Nuovo Cliente</button>
       </div>
     </div>
@@ -74,6 +81,33 @@
           <div class="page-btns" id="page-btns"></div>
         </div>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- CLASSIFICA AZIENDE / PRIVATI -->
+<div class="modal-overlay" id="modal-kind" style="display:none">
+  <div class="modal" style="max-width:640px">
+    <div class="modal-header">
+      <div class="modal-title">Aziende o privati</div>
+      <button class="btn btn-ghost btn-sm btn-icon" onclick="chiudiClassifica()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:13px;color:var(--text-muted);margin:0 0 12px;line-height:1.5">
+        Questi clienti non hanno licenza, free zone, VAT o Corporate Tax, e nel nome non
+        compare una forma societaria. Lascia la spunta a chi è un <strong>privato</strong>,
+        toglila a chi è un'azienda. Finché restano qui valgono come aziende, quindi
+        non sparisce nulla dalle altre sezioni.
+      </p>
+      <div style="display:flex;gap:8px;margin-bottom:10px">
+        <button class="btn btn-ghost btn-sm" onclick="spuntaTutti(true)">Spunta tutti</button>
+        <button class="btn btn-ghost btn-sm" onclick="spuntaTutti(false)">Togli tutte</button>
+      </div>
+      <div id="kind-list" style="max-height:48vh;overflow:auto;border:1px solid var(--border);border-radius:8px"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="chiudiClassifica()">Annulla</button>
+      <button class="btn btn-accent" id="btn-kind-save" onclick="salvaClassifica()">Salva</button>
     </div>
   </div>
 </div>
@@ -207,6 +241,7 @@ function orderClients(list) {
 // colonna si poteva riempire solo dal database.
 let staff = [];
 let sonoAdmin = false;
+let puoClassificare = false;   // voce 'clienti-tipo' della matrice permessi
 
 async function caricaStaff() {
   sonoAdmin = sb.getCurrentProfile()?.role === 'admin';
@@ -256,11 +291,116 @@ async function assegnaCliente(clientId, profileId, sel) {
   } finally { sel.disabled = false; }
 }
 
+// ── Azienda o privato ───────────────────────────────────────
+// Le persone fisiche non hanno estratti conto, abbonamenti, VAT né Corporate
+// Tax: lasciarle in quelle sezioni le riempiva di righe che nessuno avrebbe
+// mai potuto compilare. 'unknown' vuol dire "ancora da decidere" e vale come
+// azienda finché qualcuno non sceglie, così non sparisce nulla per sbaglio.
+const KIND_LABEL = { business: 'Azienda', individual: 'Privato', unknown: 'Da classificare' };
+
+// Strumento dentro un'altra pagina: il permesso lo chiede la pagina che lo
+// ospita, e senza permesso il comando si TOGLIE dal documento. Nasconderlo
+// col CSS non è una barriera, resta nella pagina e si riattiva dagli
+// strumenti per sviluppatori.
+function preparaClassificazione() {
+  puoClassificare = typeof canSeePage === 'function' && canSeePage('clienti-tipo');
+  if (puoClassificare) return;
+  ['btn-classifica', 'modal-kind'].forEach(id => document.getElementById(id)?.remove());
+}
+
+function cellaTipo(c) {
+  const k = c.client_kind || 'business';
+  if (puoClassificare) {
+    const opts = ['business', 'individual', 'unknown']
+      .map(v => `<option value="${v}"${v === k ? ' selected' : ''}>${KIND_LABEL[v]}</option>`).join('');
+    return `<select onchange="cambiaTipo('${c.id}', this.value, this)" title="Tipo di cliente"
+      style="margin-top:3px;font-size:11px;padding:1px 4px;border-radius:5px;border:1px solid var(--border);
+             background:transparent;color:${k === 'unknown' ? 'var(--warning,#d97706)' : 'var(--text-muted)'}">${opts}</select>`;
+  }
+  if (k === 'individual')
+    return '<div><span class="badge" style="background:#312e81;color:#c7d2fe;font-size:10px;font-weight:800;padding:2px 7px;border-radius:6px">PRIVATO</span></div>';
+  return '';
+}
+
+window.cambiaTipo = async function (clientId, kind, el) {
+  const c = allClients.find(x => x.id === clientId);
+  const prev = c?.client_kind || 'business';
+  if (el) el.disabled = true;
+  try {
+    await sb.db.update('clients', `id=eq.${clientId}`, { client_kind: kind });
+    if (c) c.client_kind = kind;
+    ui.showToast(`${c?.company_name || 'Cliente'}: ${KIND_LABEL[kind]}`, 'success');
+    aggiornaPulsanteClassifica();
+  } catch (e) {
+    if (el) el.value = prev;          // rollback visivo
+    ui.showToast('Errore: ' + e.message, 'error');
+  } finally {
+    if (el) el.disabled = false;
+  }
+};
+
+function daClassificare() {
+  return allClients.filter(c => (c.client_kind || 'business') === 'unknown');
+}
+
+function aggiornaPulsanteClassifica() {
+  const btn = document.getElementById('btn-classifica');
+  if (!btn) return;                       // rimosso: ruolo senza permesso
+  const n = daClassificare().length;
+  btn.style.display = n ? '' : 'none';    // qui è solo "non c'è niente da fare"
+  btn.textContent = `Da classificare (${n})`;
+}
+
+window.apriClassifica = function () {
+  const da = daClassificare();
+  document.getElementById('kind-list').innerHTML = da.length
+    ? da.map(c => `<label style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:13px;cursor:pointer">
+        <input type="checkbox" class="kind-chk" value="${c.id}" checked>
+        <span>${ui.escapeHtml(c.company_name)}${c.is_active === false ? ' <span style="color:var(--text-muted);font-size:11px">(off)</span>' : ''}</span>
+      </label>`).join('')
+    : '<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px">Nessun cliente da classificare.</div>';
+  document.getElementById('modal-kind').style.display = 'flex';
+};
+
+window.chiudiClassifica = function () {
+  document.getElementById('modal-kind').style.display = 'none';
+};
+
+window.spuntaTutti = function (val) {
+  document.querySelectorAll('.kind-chk').forEach(b => { b.checked = val; });
+};
+
+window.salvaClassifica = async function () {
+  const box     = Array.from(document.querySelectorAll('.kind-chk'));
+  const privati = box.filter(b => b.checked).map(b => b.value);
+  const aziende = box.filter(b => !b.checked).map(b => b.value);
+  const btn = document.getElementById('btn-kind-save');
+  btn.disabled = true;
+  try {
+    if (privati.length) await sb.db.update('clients', `id=in.(${privati.join(',')})`, { client_kind: 'individual' });
+    if (aziende.length) await sb.db.update('clients', `id=in.(${aziende.join(',')})`, { client_kind: 'business' });
+    allClients.forEach(c => {
+      if (privati.includes(c.id))      c.client_kind = 'individual';
+      else if (aziende.includes(c.id)) c.client_kind = 'business';
+    });
+    ui.showToast(`${privati.length} privati, ${aziende.length} aziende`, 'success');
+    chiudiClassifica();
+    aggiornaPulsanteClassifica();
+    renderClients(getFilteredClients());
+  } catch (e) {
+    ui.showToast('Errore: ' + e.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+};
+
 async function loadClients() {
   try {
     // activeOnly:false → include anche i clienti archiviati/non più in gestione
     await caricaStaff();
+    preparaClassificazione();
     allClients = orderClients(await sb.db.getClients({ activeOnly: false }));
+    aggiornaPulsanteClassifica();
     renderClients(getFilteredClients());
   } catch(e) {
     document.getElementById('clients-tbody').innerHTML =
@@ -301,6 +441,7 @@ function renderClients(clients) {
     <tr${off ? ' style="opacity:.62"' : ''}>
       <td>
         <div class="td-company">${ui.escapeHtml(c.company_name)}${off ? ' <span class="badge" style="background:#3f3f46;color:#e4e4e7;font-size:10px;font-weight:800;padding:2px 7px;border-radius:6px;vertical-align:middle">OFF</span>' : ''}</div>
+        ${cellaTipo(c)}
       </td>
       <td>${cellaReferente(c)}</td>
       <td style="font-size:13px">${c.general_manager ? ui.escapeHtml(c.general_manager) : (c.contact_name ? '<span style="color:var(--text-muted);font-size:12px">'+ui.escapeHtml(c.contact_name)+'</span>' : '—')}</td>
@@ -367,6 +508,8 @@ function getFilteredClients() {
   );
   if (partner === 'off') filtered = filtered.filter(c => c.is_active === false);
   else if (partner) filtered = filtered.filter(c => c.accounting_partner === partner);
+  const kind = document.getElementById('filter-kind')?.value;
+  if (kind) filtered = filtered.filter(c => (c.client_kind || 'business') === kind);
   if (referente === 'nessuno') filtered = filtered.filter(c => !c.assigned_to);
   else if (referente) filtered = filtered.filter(c => c.assigned_to === referente);
   // Mantiene gli attivi in alto e i "clienti off" in fondo anche dopo la ricerca/filtro
@@ -381,6 +524,7 @@ function applyFilters() {
 document.getElementById('search').addEventListener('input', applyFilters);
 document.getElementById('filter-partner').addEventListener('change', applyFilters);
 document.getElementById('filter-referente').addEventListener('change', applyFilters);
+document.getElementById('filter-kind').addEventListener('change', applyFilters);
 
 // Add client
 document.getElementById('btn-add').addEventListener('click', () => {

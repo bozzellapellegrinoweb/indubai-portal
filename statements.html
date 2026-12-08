@@ -163,8 +163,9 @@ function stmtStatus(s) {
 async function loadData() {
   document.getElementById('table-wrap').innerHTML = '<div style="padding:40px;text-align:center"><div class="spinner"></div></div>';
   try {
+    // I privati non hanno conti aziendali da tracciare: restano fuori.
     allClients = await sb.db.select('clients', {
-      filter: 'is_active=eq.true&in_bilancio=eq.true',
+      filter: 'is_active=eq.true&in_bilancio=eq.true&client_kind=neq.individual',
       order:  'company_name.asc',
       columns:'id,company_name,contact_name,bank_accounts'
     });

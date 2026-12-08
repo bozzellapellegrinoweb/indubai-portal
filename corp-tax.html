@@ -108,7 +108,8 @@ let activeCTId = null;
 // ── Auto-sync: crea righe mancanti per clienti attivi ────────
 async function syncMissingCTRows() {
   try {
-    const allClients = await sb.db.select('clients', { filter: 'is_active=eq.true', columns: 'id,trade_license_date' });
+    // Senza il filtro sul tipo, l'auto-sync creava una riga CT anche alle persone fisiche.
+    const allClients = await sb.db.select('clients', { filter: 'is_active=eq.true&client_kind=neq.individual', columns: 'id,trade_license_date' });
     const existing = await sb.db.select('corporate_tax', { columns: 'client_id' });
     const existingIds = new Set((existing || []).map(r => r.client_id));
     const missing = (allClients || []).filter(c => !existingIds.has(c.id));

@@ -181,7 +181,8 @@ async function loadData() {
   try {
     [allClients] = await Promise.all([
       sb.db.select('clients', {
-        filter: 'is_active=eq.true&in_bilancio=eq.true',
+        // I privati non depositano bilanci: restano fuori.
+        filter: 'is_active=eq.true&in_bilancio=eq.true&client_kind=neq.individual',
         columns: 'id,company_name,contact_name',
         order: 'company_name.asc'
       })
