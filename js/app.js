@@ -61,6 +61,12 @@
   }
   const allowed = _getAllowed(role);
 
+  // Alcuni strumenti non sono pagine a sé: vivono dentro un'altra pagina (la
+  // classificazione Azienda/Privato sta dentro Clienti). Perché restino
+  // governabili dalla matrice permessi, la pagina che li ospita chiede qui
+  // se il ruolo ha quella voce.
+  window.canSeePage = function (id) { return !allowed || allowed.includes(id); };
+
   // ── Dati economici ───────────────────────────────────────────
   // Ruoli che non devono vedere quanto paga un cliente, margini, incassato e
   // fatturato. Le pagine lo leggono da qui invece di ripetere l'elenco.

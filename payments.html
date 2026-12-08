@@ -176,8 +176,9 @@ function populateMonthSelector() {
 async function loadData() {
   document.getElementById('table-wrap').innerHTML = '<div style="padding:40px;text-align:center"><div class="spinner"></div></div>';
   try {
+    // I privati non hanno abbonamento: restano fuori.
     allClients = await sb.db.select('clients', {
-      filter: 'is_active=eq.true', order:'company_name.asc',
+      filter: 'is_active=eq.true&client_kind=neq.individual', order:'company_name.asc',
       columns:'id,company_name,contact_name,service_cost,subscription_day,accounting_partner'
     });
     const pRows = await sb.db.select('subscription_payments', {

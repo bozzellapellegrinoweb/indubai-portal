@@ -125,7 +125,8 @@ let activeVatId = null;
 
 async function syncMissingVatRows() {
   try {
-    const allClients = await sb.db.select('clients', { filter: 'is_active=eq.true', columns: 'id,accounting_partner' });
+    // Senza il filtro sul tipo, l'auto-sync creava una riga VAT anche alle persone fisiche.
+    const allClients = await sb.db.select('clients', { filter: 'is_active=eq.true&client_kind=neq.individual', columns: 'id,accounting_partner' });
     const existing = await sb.db.select('vat_register', { columns: 'client_id' });
     const existingIds = new Set((existing || []).map(r => r.client_id));
     const missing = (allClients || []).filter(c => !existingIds.has(c.id));

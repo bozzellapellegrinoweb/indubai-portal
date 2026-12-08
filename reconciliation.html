@@ -320,7 +320,8 @@ function autoMapTransactions(rows, headers) {
   try {
     const rows = await sb.db.select('clients', {
       columns: 'id,company_name,zoho_org_id,is_active',
-      filter: 'is_active=eq.true',
+      // I privati non hanno contabilità Zoho da riconciliare: restano fuori.
+      filter: 'is_active=eq.true&client_kind=neq.individual',
       order: 'company_name.asc'
     });
     allClients = rows || [];
