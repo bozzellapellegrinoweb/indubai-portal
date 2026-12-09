@@ -242,16 +242,21 @@ function orderClients(list) {
 let staff = [];
 let sonoAdmin = false;
 let puoClassificare = false;   // voce 'clienti-tipo' della matrice permessi
+let puoAssegnare = false;      // voce 'assegnazioni' della matrice permessi
 
 async function caricaStaff() {
   sonoAdmin = sb.getCurrentProfile()?.role === 'admin';
+  // Chi puo' assegnare non e' piu' "l'admin e basta": e' chi ha la voce
+  // 'assegnazioni' nella matrice permessi, la stessa che apre la pagina
+  // Assegnazione Clienti. Cosi' un senior distribuisce senza passare da te.
+  puoAssegnare = typeof canSeePage === 'function' && canSeePage('assegnazioni');
   // L'elenco serve a tutti, non solo all'admin: senza, chi non e' admin
   // leggerebbe "—" al posto del nome del referente. Cambiare il referente e
   // filtrare per referente restano riservati all'admin.
   try {
     staff = await sb.db.getStaffProfiles({ columns: 'id,full_name,role' }) || [];
   } catch (e) { staff = []; }
-  if (!sonoAdmin) return;
+  if (!puoAssegnare) return;
   const sel = document.getElementById('filter-referente');
   sel.insertAdjacentHTML('beforeend',
     staff.map(p => `<option value="${p.id}">${ui.escapeHtml(p.full_name)}</option>`).join(''));
@@ -261,7 +266,7 @@ async function caricaStaff() {
 const nomeStaff = id => (staff.find(p => p.id === id) || {}).full_name || '';
 
 function cellaReferente(c) {
-  if (!sonoAdmin) {
+  if (!puoAssegnare) {
     const nome = nomeStaff(c.assigned_to);
     return nome
       ? `<span style="font-size:13px">${ui.escapeHtml(nome)}</span>`

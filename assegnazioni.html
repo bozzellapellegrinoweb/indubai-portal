@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <link rel="apple-touch-icon" sizes="180x180" href="/img/apple-touch-icon.png">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Assegnazione Clienti — InDubai Portal</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/config.js"></script>
+  <link rel="manifest" href="/manifest-admin.json">
+  <meta name="theme-color" content="#14161a">
+  <style>
+    .as-testa { display:flex; flex-wrap:wrap; gap:14px; align-items:flex-end; margin-bottom:16px; }
+    .as-campo { display:flex; flex-direction:column; gap:5px; }
+    .as-eti { font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
+
+    .as-scope { background:var(--surface); border:1.5px solid var(--border); border-radius:14px;
+                padding:14px 16px; margin-bottom:16px; display:flex; gap:14px; align-items:center;
+                flex-wrap:wrap; }
+    .as-scope-testo { flex:1; min-width:260px; font-size:13px; line-height:1.5; color:var(--text-muted); }
+    .as-scope-testo strong { color:var(--text); }
+
+    .as-barra { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+    .as-conta { margin-left:auto; font-size:12.5px; color:var(--text-muted); }
+
+    .as-lista { border:1.5px solid var(--border); border-radius:14px; overflow:hidden; background:var(--surface); }
+    .as-riga { display:flex; align-items:center; gap:12px; padding:9px 14px;
+               border-bottom:1px solid var(--border); font-size:13.5px; cursor:pointer; }
+    .as-riga:last-child { border-bottom:none; }
+    .as-riga:hover { background:var(--surface2); }
+    .as-riga input { width:17px; height:17px; flex-shrink:0; cursor:pointer; }
+    .as-nome { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .as-tag { font-size:10px; font-weight:800; padding:2px 7px; border-radius:6px; flex-shrink:0; }
+    .as-altrui { background:#422006; color:#fcd34d; }
+    .as-off    { background:#3f3f46; color:#e4e4e7; }
+    .as-priv   { background:#312e81; color:#c7d2fe; }
+    .as-cambiata { background:rgba(99,102,241,.10); }
+
+    .as-piede { position:sticky; bottom:0; margin-top:14px; padding:12px 0;
+                background:linear-gradient(to top, var(--bg) 70%, transparent);
+                display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .as-vuoto { padding:30px; text-align:center; color:var(--text-muted); font-size:13px; }
+  </style>
+</head>
+<body>
+<div class="app-layout">
+  <div class="main-content">
+    <div class="topbar">
+      <div>
+        <div class="topbar-title">Assegnazione Clienti</div>
+        <div class="topbar-subtitle" id="sub">Caricamento...</div>
+      </div>
+    </div>
+
+    <div class="page-content">
+      <div class="as-testa">
+        <div class="as-campo">
+          <label class="as-eti" for="dipendente">Dipendente</label>
+          <select class="form-control" id="dipendente" style="min-width:230px">
+            <option value="">— Scegli una persona —</option>
+          </select>
+        </div>
+        <div class="as-campo" style="flex:1;min-width:220px">
+          <label class="as-eti" for="cerca">Cerca cliente</label>
+          <input type="text" class="form-control" id="cerca" placeholder="Nome cliente...">
+        </div>
+        <div class="as-campo">
+          <label class="as-eti" for="filtro">Mostra</label>
+          <select class="form-control" id="filtro" style="width:auto">
+            <option value="attivi">Solo clienti attivi</option>
+            <option value="tutti">Tutti, anche gli off</option>
+            <option value="suoi">Solo i suoi</option>
+            <option value="liberi">Solo senza referente</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="as-scope" id="box-scope" style="display:none">
+        <div class="as-scope-testo" id="scope-testo"></div>
+        <label style="display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;cursor:pointer">
+          <input type="checkbox" id="scope-chk" style="width:17px;height:17px">
+          Vede solo i suoi clienti
+        </label>
+      </div>
+
+      <div class="as-barra">
+        <button class="btn btn-ghost btn-sm" onclick="spunta(true)">Spunta i visibili</button>
+        <button class="btn btn-ghost btn-sm" onclick="spunta(false)">Togli i visibili</button>
+        <span class="as-conta" id="conta"></span>
+      </div>
+
+      <div class="as-lista" id="lista">
+        <div class="as-vuoto">Scegli un dipendente per cominciare.</div>
+      </div>
+
+      <div class="as-piede">
+        <button class="btn btn-accent" id="btn-salva" onclick="salva()" disabled>Salva assegnazioni</button>
+        <button class="btn btn-ghost" id="btn-annulla" onclick="annulla()" disabled>Annulla modifiche</button>
+        <span id="pendenti" style="font-size:12.5px;color:var(--text-muted)"></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/js/supabase.js"></script>
+<script src="/js/app.js"></script>
+<script src="/js/i18n.js"></script>
+<script src="/js/notify.js"></script>
+<script>
+// Distribuzione dei clienti ai dipendenti.
+//
+// Esisteva gia' tutto il meccanismo — la colonna assigned_to, l'interruttore
+// clients_scope e la policy RLS che restringe la vista — ma si poteva usare
+// solo una tendina per riga dentro la tabella Clienti, visibile al solo
+// admin. Per assegnare cinquanta clienti servivano cinquanta tendine, quindi
+// non lo faceva nessuno e la restrizione non e' mai stata accesa.
+//
+// Qui si sceglie la persona e si spuntano i clienti.
+
+let staff = [];
+let clienti = [];
+let scelto = '';
+const modificati = new Map();   // id cliente -> nuovo referente (id o null)
+
+const ETICHETTA = { business: 'Azienda', individual: 'Privato', unknown: 'Da classificare' };
+
+function nomeDi(id) {
+  return staff.find(p => p.id === id)?.full_name || 'un altro';
+}
+
+async function carica() {
+  try {
+    const [p, c] = await Promise.all([
+      sb.db.getStaffProfiles({ columns: 'id,full_name,role,clients_scope' }),
+      sb.db.select('clients', {
+        columns: 'id,company_name,is_active,assigned_to,client_kind',
+        order: 'company_name.asc',
+      }),
+    ]);
+    staff = (p || []).filter(x => x.role !== 'client' && x.role !== 'ambassador');
+    clienti = c || [];
+
+    const sel = document.getElementById('dipendente');
+    sel.innerHTML = '<option value="">— Scegli una persona —</option>'
+      + staff.map(x => {
+          const n = clienti.filter(k => k.assigned_to === x.id).length;
+          return `<option value="${x.id}">${ui.escapeHtml(x.full_name)}${n ? ` · ${n}` : ''}</option>`;
+        }).join('');
+
+    const senza = clienti.filter(k => k.is_active !== false && !k.assigned_to).length;
+    document.getElementById('sub').textContent =
+      `${clienti.length} clienti · ${senza} attivi senza referente`;
+  } catch (e) {
+    document.getElementById('lista').innerHTML =
+      `<div class="as-vuoto" style="color:var(--danger)">${ui.escapeHtml(e.message)}</div>`;
+  }
+}
+
+// Referente che vale adesso: quello modificato in pagina, se c'e'.
+function referenteCorrente(k) {
+  return modificati.has(k.id) ? modificati.get(k.id) : (k.assigned_to || null);
+}
+
+function visibili() {
+  const q = document.getElementById('cerca').value.trim().toLowerCase();
+  const f = document.getElementById('filtro').value;
+  return clienti.filter(k => {
+    if (q && !(k.company_name || '').toLowerCase().includes(q)) return false;
+    if (f === 'attivi' && k.is_active === false) return false;
+    if (f === 'suoi'   && referenteCorrente(k) !== scelto) return false;
+    if (f === 'liberi' && referenteCorrente(k)) return false;
+    return true;
+  });
+}
+
+function disegna() {
+  const box = document.getElementById('lista');
+  if (!scelto) {
+    box.innerHTML = '<div class="as-vuoto">Scegli un dipendente per cominciare.</div>';
+    document.getElementById('box-scope').style.display = 'none';
+    aggiornaConta();
+    return;
+  }
+
+  const persona = staff.find(p => p.id === scelto);
+  const ristretto = persona?.clients_scope === 'assigned';
+  const suoi = clienti.filter(k => referenteCorrente(k) === scelto).length;
+
+  document.getElementById('box-scope').style.display = persona?.role === 'admin' ? 'none' : '';
+  document.getElementById('scope-chk').checked = ristretto;
+  document.getElementById('scope-testo').innerHTML = ristretto
+    ? `<strong>${ui.escapeHtml(persona.full_name)}</strong> vede soltanto i clienti qui spuntati. Tutti gli altri, per ${ui.escapeHtml(persona.full_name)}, non esistono.`
+    : `<strong>${ui.escapeHtml(persona?.full_name || '')}</strong> vede tutti i clienti. Le spunte qui sotto dicono di chi è la gestione, ma non nascondono niente finché non accendi la restrizione.`;
+
+  const righe = visibili();
+  box.innerHTML = righe.length ? righe.map(k => {
+    const rif = referenteCorrente(k);
+    const mio = rif === scelto;
+    const altrui = rif && !mio;
+    return `<label class="as-riga${modificati.has(k.id) ? ' as-cambiata' : ''}">
+      <input type="checkbox" ${mio ? 'checked' : ''} onchange="segna('${k.id}', this.checked)">
+      <span class="as-nome">${ui.escapeHtml(k.company_name)}</span>
+      ${k.client_kind === 'individual' ? '<span class="as-tag as-priv">PRIVATO</span>' : ''}
+      ${k.is_active === false ? '<span class="as-tag as-off">OFF</span>' : ''}
+      ${altrui ? `<span class="as-tag as-altrui">di ${ui.escapeHtml(nomeDi(rif))}</span>` : ''}
+    </label>`;
+  }).join('') : '<div class="as-vuoto">Nessun cliente con questi filtri.</div>';
+
+  document.getElementById('conta').textContent =
+    `${righe.length} in elenco · ${suoi} assegnati a ${persona?.full_name || ''}`;
+  aggiornaConta();
+}
+
+function aggiornaConta() {
+  const n = modificati.size;
+  document.getElementById('btn-salva').disabled = !n;
+  document.getElementById('btn-annulla').disabled = !n;
+  document.getElementById('pendenti').textContent =
+    n ? `${n} ${n === 1 ? 'modifica non salvata' : 'modifiche non salvate'}` : '';
+}
+
+window.segna = function (idCliente, spuntato) {
+  const k = clienti.find(x => x.id === idCliente);
+  if (!k) return;
+  const nuovo = spuntato ? scelto : null;
+  // Se si torna al valore di partenza la modifica sparisce, invece di
+  // restare in coda e riscrivere lo stesso valore.
+  if ((k.assigned_to || null) === nuovo) modificati.delete(idCliente);
+  else modificati.set(idCliente, nuovo);
+  disegna();
+};
+
+window.spunta = function (val) {
+  visibili().forEach(k => {
+    const nuovo = val ? scelto : (referenteCorrente(k) === scelto ? null : referenteCorrente(k));
+    if ((k.assigned_to || null) === nuovo) modificati.delete(k.id);
+    else modificati.set(k.id, nuovo);
+  });
+  disegna();
+};
+
+window.annulla = function () {
+  modificati.clear();
+  disegna();
+};
+
+window.salva = async function () {
+  const btn = document.getElementById('btn-salva');
+  btn.disabled = true;
+  try {
+    // Due sole chiamate: quelli che passano alla persona scelta e quelli che
+    // restano senza referente.
+    const aLui   = [...modificati].filter(([, v]) => v).map(([k]) => k);
+    const liberi = [...modificati].filter(([, v]) => !v).map(([k]) => k);
+
+    if (aLui.length)   await sb.db.update('clients', `id=in.(${aLui.join(',')})`,   { assigned_to: scelto });
+    if (liberi.length) await sb.db.update('clients', `id=in.(${liberi.join(',')})`, { assigned_to: null });
+
+    modificati.forEach((v, k) => {
+      const c = clienti.find(x => x.id === k);
+      if (c) c.assigned_to = v;
+    });
+    const n = modificati.size;
+    modificati.clear();
+    ui.showToast(`${n} ${n === 1 ? 'cliente aggiornato' : 'clienti aggiornati'}`, 'success');
+    await carica();
+    document.getElementById('dipendente').value = scelto;
+    disegna();
+  } catch (e) {
+    ui.showToast('Errore: ' + e.message, 'error');
+  } finally {
+    aggiornaConta();
+  }
+};
+
+document.getElementById('scope-chk').addEventListener('change', async (e) => {
+  const chk = e.target;
+  const valore = chk.checked ? 'assigned' : 'all';
+  chk.disabled = true;
+  try {
+    await sb.db.rpc('imposta_scope_clienti', { p_profilo: scelto, p_scope: valore });
+    const p = staff.find(x => x.id === scelto);
+    if (p) p.clients_scope = valore;
+    ui.showToast(chk.checked ? 'Da ora vede solo i suoi clienti' : 'Da ora vede tutti i clienti', 'success');
+    disegna();
+  } catch (err) {
+    chk.checked = !chk.checked;        // rollback visivo
+    ui.showToast('Errore: ' + err.message, 'error');
+  } finally {
+    chk.disabled = false;
+  }
+});
+
+document.getElementById('dipendente').addEventListener('change', (e) => {
+  if (modificati.size && !confirm('Ci sono modifiche non salvate: le perdi cambiando persona. Continuo?')) {
+    e.target.value = scelto;
+    return;
+  }
+  modificati.clear();
+  scelto = e.target.value;
+  disegna();
+});
+
+document.getElementById('cerca').addEventListener('input', disegna);
+document.getElementById('filtro').addEventListener('change', disegna);
+
+carica().then(disegna);
+window.addEventListener('pageshow', e => { if (e.persisted) carica().then(disegna); });
+</script>
+</body>
+</html>

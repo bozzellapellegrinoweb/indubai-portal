@@ -129,6 +129,7 @@
     { id: 'bacheca',   icon: '',   label: '↳ Bacheca',      href: '/bacheca.html' },
     { id: 'link-utili', icon: 'link',          label: 'Link Utili',     href: '/link-utili.html' },
     { id: 'clients',    icon: 'users',         label: 'Clienti',        href: '/clients.html',    section: 'GESTIONE' },
+    { id: 'assegnazioni', icon: '', label: '↳ Assegnazione Clienti', href: '/assegnazioni.html' },
     { id: 'zoho-setup', icon: '',   label: '↳ Setup Zoho',     href: '/zoho-setup.html' },
     { id: 'zoho-vat',   icon: '',   label: '↳ Monitor VAT',    href: '/zoho-vat.html' },
     { id: 'documents',  icon: 'folder',        label: 'Documenti',     href: '/documents.html' },

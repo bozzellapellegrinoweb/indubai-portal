@@ -159,6 +159,16 @@ const db = {
     });
   },
 
+  // Chiama una funzione del database. Serve dove una policy non basta: per
+  // esempio cambiare UNA colonna di profiles senza aprire l'intera tabella,
+  // che conterrebbe anche il ruolo.
+  async rpc(nome, args = {}) {
+    return sbFetch(`/rest/v1/rpc/${nome}`, {
+      method: 'POST',
+      body: JSON.stringify(args),
+    });
+  },
+
   // Delete matching rows
   async delete(table, filter) {
     return sbFetch(`/rest/v1/${table}?${filter}`, {

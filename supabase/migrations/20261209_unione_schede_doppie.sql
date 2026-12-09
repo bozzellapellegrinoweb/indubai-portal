@@ -1,0 +1,21 @@
+-- Unione di due coppie di schede doppie, eseguita una volta sola in
+-- produzione e registrata qui per memoria. Non si rigioca: gli id non
+-- esistono piu'.
+--
+-- Il caso che conta: una delle due schede doppie era DISATTIVATA ma conteneva
+-- un onboarding testamento compilato dal cliente, che la scheda attiva non
+-- aveva. Cancellarla come "record vecchio" avrebbe buttato via il modulo.
+-- Prima si sposta il dato sulla scheda che resta, poi si cancella: mai
+-- l'inverso, e mai senza aver guardato cosa c'e' attaccato.
+--
+-- Stessa cura per un referral ambassador: la sua chiave esterna e'
+-- ON DELETE SET NULL, quindi cancellare il cliente non avrebbe dato errore,
+-- avrebbe solo slegato il referral in silenzio.
+--
+--   update will_onboardings    set client_id = <scheda che resta> where client_id = <doppia>;
+--   update ambassador_referrals set client_id = <scheda che resta> where client_id = <doppia>;
+--   delete from clients where id in (<le due doppie>);
+--
+-- Le checklist di onboarding delle schede cancellate erano verificate vuote
+-- (tutti i passi a false, nessuna nota) e sono sparite in cascata.
+select 1;
