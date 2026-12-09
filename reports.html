@@ -147,21 +147,51 @@ async function runReport(type) {
       currentReportName = 'Salute Pagamenti';
       title.textContent = currentReportName;
       const { year, month } = ui.currentYearMonth();
-      const payments = await sb.db.select('subscription_payments', {
-        columns: 'status,clients(company_name,is_active)',
-        filter: `year=eq.${year}&month=eq.${month}`
-      }) || [];
-      const ok = payments.filter(p => p.status === 'ok');
-      const failed = payments.filter(p => p.status === 'failed');
-      const pending = payments.filter(p => p.status === 'pending' || p.status === 'no_tentativo');
-      currentReportData = payments.map(p => ({ cliente: p.clients?.company_name, status: p.status }));
+      // Si parte dai CLIENTI, non dalle righe dei pagamenti. Una riga nasce
+      // solo quando qualcuno clicca la casella in Abbonamenti: contando le
+      // righe, un cliente che nessuno ha toccato non finiva in nessuna
+      // colonna — ne' pagato, ne' fallito, ne' in sospeso. Spariva, e il
+      // totale del mese sembrava piu' basso invece che incompleto.
+      const [clienti, rows] = await Promise.all([
+        sb.db.select('clients', {
+          columns: 'id,company_name,service_cost',
+          filter: 'is_active=eq.true&client_kind=neq.individual&service_cost=gt.0',
+          order: 'company_name.asc',
+        }),
+        sb.db.select('subscription_payments', {
+          columns: 'client_id,status',
+          filter: `year=eq.${year}&month=eq.${month}`,
+        }),
+      ]);
+      const perCliente = {};
+      (rows || []).forEach(r => { perCliente[r.client_id] = r.status; });
+
+      const conStato = (clienti || []).map(c => ({
+        cliente: c.company_name,
+        canone: c.service_cost,
+        status: perCliente[c.id] || 'senza_riga',
+      }));
+      const ok       = conStato.filter(c => c.status === 'ok');
+      const failed   = conStato.filter(c => c.status === 'failed');
+      const pending  = conStato.filter(c => c.status === 'pending' || c.status === 'no_tentativo');
+      const senza    = conStato.filter(c => c.status === 'senza_riga');
+      const scoperto = [...failed, ...pending, ...senza]
+        .reduce((s, c) => s + (parseFloat(c.canone) || 0), 0);
+      currentReportData = conStato;
+
+      const elenco = (titolo, colore, lista) => lista.length ? `
+        <div style="margin-top:16px;font-size:11px;font-weight:700;color:${colore};text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">${titolo}</div>
+        ${lista.map(c => `<div class="stat-row"><span>${ui.escapeHtml(c.cliente || '—')}</span><span class="stat-val" style="color:${colore}">${c.canone ? 'AED ' + c.canone : ''}</span></div>`).join('')}` : '';
+
       body.innerHTML = `
         <div class="stat-row"><span>✅ Pagati</span><span class="stat-val" style="color:var(--success)">${ok.length}</span></div>
         <div class="stat-row"><span>❌ Falliti</span><span class="stat-val" style="color:var(--danger)">${failed.length}</span></div>
         <div class="stat-row"><span>⏳ In Sospeso / Da fare</span><span class="stat-val" style="color:var(--warning)">${pending.length}</span></div>
-        ${failed.length ? `<div style="margin-top:16px;font-size:11px;font-weight:700;color:var(--danger);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">Falliti</div>${failed.map(p=>`<div class="stat-row"><span>${ui.escapeHtml(p.clients?.company_name||'—')}</span><span class="stat-val" style="color:var(--danger)">Fallito</span></div>`).join('')}` : ''}
-        ${pending.length ? `<div style="margin-top:16px;font-size:11px;font-weight:700;color:var(--warning);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">Da Fare / In Sospeso</div>${pending.map(p=>`<div class="stat-row"><span>${ui.escapeHtml(p.clients?.company_name||'—')}</span><span class="stat-val" style="color:var(--warning)">${p.status}</span></div>`).join('')}` : ''}`;
-
+        <div class="stat-row"><span>⬜ Senza riga <span style="color:var(--text-muted);font-size:12px">(nessuno li ha ancora segnati)</span></span><span class="stat-val" style="color:var(--text-muted)">${senza.length}</span></div>
+        <div class="stat-row" style="margin-top:8px"><span style="font-weight:800">Non incassato / non verificato</span><span class="stat-val">AED ${scoperto.toLocaleString('it-IT')}</span></div>
+        ${elenco('Falliti', 'var(--danger)', failed)}
+        ${elenco('Da fare / In sospeso', 'var(--warning)', pending)}
+        ${elenco('Senza riga', 'var(--text-muted)', senza)}`;
     } else if (type === 'vat_deadlines') {
       currentReportName = 'Scadenze VAT';
       title.textContent = currentReportName;

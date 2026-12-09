@@ -173,6 +173,34 @@ function populateMonthSelector() {
 }
 
 // ── load ─────────────────────────────────────────────────────
+// Una riga nasceva solo quando qualcuno cliccava la casella. Chi non veniva
+// toccato restava senza riga: la griglia disegnava comunque il badge grigio
+// "pending", quindi a schermo non mancava niente, ma nel report quel cliente
+// non finiva in nessuna colonna e spariva dal conteggio. A novembre 2026 sono
+// stati 25 clienti attivi con canone, per AED 26.760 al mese.
+//
+// VAT e Corporate Tax si allineano da soli all'apertura della pagina: qui
+// mancava e basta. Si crea solo il mese CORRENTE, mai i mesi passati: una
+// riga "pending" retroattiva racconterebbe un tentativo che non c'e' stato.
+async function allineaMeseCorrente() {
+  const oggi = new Date();
+  if (currentYear !== oggi.getFullYear()) return;   // anni passati: non si tocca
+  const mese = oggi.getMonth() + 1;
+  const mancanti = (allClients || [])
+    .filter(c => parseFloat(c.service_cost) > 0 && !payments[`${c.id}_${mese}`])
+    .map(c => ({ client_id: c.id, year: currentYear, month: mese, status: 'pending' }));
+  if (!mancanti.length) return;
+  try {
+    await sb.db.insert('subscription_payments', mancanti, { returning: false });
+    mancanti.forEach(r => {
+      payments[`${r.client_id}_${r.month}`] = { client_id: r.client_id, month: r.month, status: 'pending' };
+    });
+  } catch (e) {
+    // Non e' un motivo per non mostrare la griglia: al massimo resta com'era.
+    console.warn('Allineamento del mese non riuscito:', e.message);
+  }
+}
+
 async function loadData() {
   document.getElementById('table-wrap').innerHTML = '<div style="padding:40px;text-align:center"><div class="spinner"></div></div>';
   try {
@@ -186,6 +214,7 @@ async function loadData() {
     });
     payments = {};
     (pRows||[]).forEach(p => { payments[`${p.client_id}_${p.month}`] = p; });
+    await allineaMeseCorrente();
     renderSummary();
     currentPage = 1;
     renderGrid();
