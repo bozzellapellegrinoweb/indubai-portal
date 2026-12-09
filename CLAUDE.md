@@ -41,6 +41,13 @@ Le uniche voci legittimamente fuori dalla matrice sono quelle della sezione
 `ADMIN` che toccano il portale stesso: `attivita`, `ambassadors`, `users`,
 `notifiche-admin`, `mcp`. Tutto il resto va concedibile.
 
+Piu' una: `finance` (Cashflow Gruppo), che e' riservato al solo admin per
+decisione. Non va "sistemato" spostandolo in una sezione normale: lo
+renderebbe concedibile, ma `_getAllowed()` da' ad admin **e senior** tutte le
+pagine, quindi comparirebbe ai senior. Finche' quella regola resta, una
+pagina che i senior non devono vedere sta nel blocco `role === 'admin'` e si
+difende da sola nel proprio file, come fa `finance.html`.
+
 ### Gli strumenti dentro un'altra pagina
 
 Non tutto e' una pagina del menu. Un pannello dentro la scheda cliente (la

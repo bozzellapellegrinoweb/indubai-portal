@@ -148,6 +148,12 @@
     { id: 'pw',         icon: '', label: '↳ P&W',            href: '/pw.html' },
     { id: 'reports',    icon: 'bar-chart-2',   label: 'Report',         href: '/reports.html',    section: 'ANALYTICS' },
     { id: 'lead-analytics', icon: 'target',    label: 'Lead per Fonte', href: '/lead-analytics.html' },
+    // Cashflow Gruppo resta qui DI PROPOSITO, ed e' l'eccezione alla regola
+    // di CLAUDE.md sui blocchi "solo admin". Spostarlo in una sezione normale
+    // lo renderebbe concedibile dalla matrice, ma siccome _getAllowed() da'
+    // ad admin E senior tutte le pagine, lo farebbe comparire ai senior: ed
+    // e' deciso che non devono vederlo. La porta vera e' il controllo dentro
+    // finance.html, piu' le policy sulle tabelle finance_*.
     ...(role === 'admin' ? [
       { id: 'finance',    icon: 'dollar-sign',   label: 'Cashflow Gruppo', href: '/finance.html' },
     ] : []),

@@ -319,6 +319,17 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
 
 // ── Init ──────────────────────────────────────────────────────
 async function init() {
+  // Il menu nasconde questa voce a chi non e' admin, ma nascondere non e'
+  // impedire: i senior hanno tutte le pagine per costruzione (_getAllowed in
+  // js/app.js), quindi il rinvio generale non scatta e bastava digitare
+  // l'indirizzo per aprirla. I dati li chiudono le policy delle tabelle
+  // finance_*, questa e' la porta.
+  await sb.requireAuth();
+  if (sb.getCurrentProfile()?.role !== 'admin') {
+    document.querySelector('.page-content').innerHTML =
+      '<div class="alert alert-danger" style="max-width:520px">Il Cashflow di gruppo è riservato all\'amministratore.</div>';
+    return;
+  }
   try {
     const [accs, stg, allDates] = await Promise.all([
       sb.db.select('finance_accounts', { order: 'label.asc' }),
