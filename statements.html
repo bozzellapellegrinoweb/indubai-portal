@@ -169,13 +169,17 @@ async function loadData() {
       order:  'company_name.asc',
       columns:'id,company_name,contact_name,bank_accounts'
     });
-    // PostgREST server max-rows=1000: fetch in two pages to get all rows (87 clients × 12 months = 1044)
-    const [page1, page2] = await Promise.all([
-      sb.db.select('bank_statements', { filter: `year=eq.${currentYear}&limit=1000&offset=0`,    columns: 'client_id,month,received,registered,not_applicable' }),
-      sb.db.select('bank_statements', { filter: `year=eq.${currentYear}&limit=1000&offset=1000`, columns: 'client_id,month,received,registered,not_applicable' }),
-    ]);
+    // Due pagine fisse da 1000 bastavano quando le righe erano 1044. Oggi
+    // sono 1959, e al prossimo mese sfondano anche le 2000: da li' in poi
+    // avrebbe cominciato a perdere righe in silenzio, come e' gia' successo
+    // agli abbonamenti. selectAll pagina finche' serve, qualunque sia il
+    // numero di clienti.
+    const righe = await sb.db.selectAll('bank_statements', {
+      filter: `year=eq.${currentYear}`,
+      columns: 'client_id,month,received,registered,not_applicable',
+    });
     statements = {};
-    [...(page1||[]), ...(page2||[])].forEach(r => { statements[`${r.client_id}_${r.month}`] = r; });
+    righe.forEach(r => { statements[`${r.client_id}_${r.month}`] = r; });
     renderSummary();
     currentPage = 1;
     renderGrid();

@@ -141,6 +141,27 @@ const db = {
     return sbFetch(path);
   },
 
+  // PostgREST tronca a 1000 righe per richiesta e NON lo dice: la risposta e'
+  // un 200 con meno dati. Finche' una tabella sta sotto le mille non si vede
+  // niente, poi un giorno la supera e la pagina comincia a perdere righe in
+  // silenzio. E' successo agli abbonamenti: le righe di dicembre create
+  // dall'allineamento hanno portato il 2026 a 1083, e la griglia ha smesso di
+  // rileggere i pagamenti segnati a mano.
+  //
+  // Qui si chiede una pagina per volta finche' ne torna una corta. Da usare
+  // ovunque il numero di righe possa crescere con gli anni.
+  async selectAll(table, { filter = '', columns = '*', order = '', pageSize = 1000 } = {}) {
+    const tutte = [];
+    for (let offset = 0; ; offset += pageSize) {
+      const parti = [filter, `limit=${pageSize}`, `offset=${offset}`].filter(Boolean);
+      const pagina = await this.select(table, { filter: parti.join('&'), columns, order });
+      if (!pagina || !pagina.length) break;
+      tutte.push(...pagina);
+      if (pagina.length < pageSize) break;
+    }
+    return tutte;
+  },
+
   // Insert one or many rows
   async insert(table, rows, { returning = true } = {}) {
     return sbFetch(`/rest/v1/${table}`, {

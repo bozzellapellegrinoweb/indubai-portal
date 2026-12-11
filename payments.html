@@ -209,7 +209,10 @@ async function loadData() {
       filter: 'is_active=eq.true&client_kind=neq.individual', order:'company_name.asc',
       columns:'id,company_name,contact_name,service_cost,subscription_day,accounting_partner'
     });
-    const pRows = await sb.db.select('subscription_payments', {
+    // selectAll e non select: oltre le 1000 righe PostgREST tronca in
+    // silenzio, e i pagamenti segnati a mano sparivano dalla griglia pur
+    // essendo salvati nel database.
+    const pRows = await sb.db.selectAll('subscription_payments', {
       filter:`year=eq.${currentYear}`, columns:'client_id,month,status,notes'
     });
     payments = {};

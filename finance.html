@@ -334,7 +334,9 @@ async function init() {
     const [accs, stg, allDates] = await Promise.all([
       sb.db.select('finance_accounts', { order: 'label.asc' }),
       sb.db.select('finance_settings', { filter: 'id=eq.1' }),
-      sb.db.select('finance_transactions', { columns: 'txn_date', order: 'txn_date.desc' }),
+      // selectAll: i movimenti sono gia' oltre le 1000 righe, e con select
+      // PostgREST ne restituiva mille soltanto, tagliando i piu' vecchi.
+      sb.db.selectAll('finance_transactions', { columns: 'txn_date', order: 'txn_date.desc' }),
     ]);
     accounts = accs || [];
     settings = (stg && stg[0]) || { owner_base_salary_aed: 30000, buffer_target_months: 3, cogs_alert_pct: 0.58 };
@@ -374,7 +376,9 @@ async function loadDashboard() {
     try {
       monthlyData = await sb.db.select('finance_monthly_summary', { order: 'month.asc' }) || [];
     } catch(e) {
-      const txns = await sb.db.select('finance_transactions', { order: 'txn_date.asc' });
+      // Qui si ricalcolano i totali mensili a mano: una lettura troncata
+      // avrebbe prodotto cifre sbagliate, non una pagina vuota.
+      const txns = await sb.db.selectAll('finance_transactions', { order: 'txn_date.asc' });
       monthlyData = financeEngine.aggregateMonthly(txns || [], settings.owner_base_salary_aed);
     }
 
