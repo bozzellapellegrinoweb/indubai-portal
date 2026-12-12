@@ -325,32 +325,44 @@ async function chiedi() {
     const lettore = r.body.getReader();
     const dec = new TextDecoder();
     let resto = '';
+    /* Lo stesso difetto che aveva il bot: l'ultimo blocco resta nel
+       residuo finche' non arriva la riga vuota che lo chiude, e se la
+       connessione cade prima, buttare il residuo butta la fine della
+       risposta. Qui il server chiude sempre bene, ma una connessione
+       caduta non e' un caso di scuola su un telefono. */
+    const usaBlocco = (b) => {
+      const nome = /^event: (.+)$/m.exec(b)?.[1];
+      const dati = /^data: (.*)$/m.exec(b)?.[1];
+      if (!nome || dati === undefined) return;
+      let payload = null;
+      try { payload = JSON.parse(dati); } catch (e) { return; }
+
+      if (nome === 'fonti')  disegnaFonti(payload);
+      if (nome === 'testo')  { testo += payload; scrivi(); }
+      if (nome === 'errore') {
+        $('avviso').innerHTML = `<div class="cp-errore">${ui.escapeHtml(payload.messaggio || 'errore')}</div>`;
+      }
+      if (nome === 'fine') {
+        idDomanda = payload.query_id || null;
+        if (payload.escalation) {
+          $('avviso').innerHTML =
+            '<div class="cp-avviso">Questa non la so. Premi "Passa a Pellegrino" e gli arriva una task con la tua domanda.</div>';
+        }
+      }
+    };
     while (true) {
       const { done, value } = await lettore.read();
-      if (done) break;
+      if (done) {
+        resto += dec.decode();
+        const ultimi = resto.trim() ? [resto] : [];
+        resto = '';
+        for (const b of ultimi) usaBlocco(b);
+        break;
+      }
       resto += dec.decode(value, { stream: true });
       const blocchi = resto.split('\n\n');
       resto = blocchi.pop() || '';
-      for (const b of blocchi) {
-        const nome = /^event: (.+)$/m.exec(b)?.[1];
-        const dati = /^data: (.*)$/m.exec(b)?.[1];
-        if (!nome || dati === undefined) continue;
-        let payload = null;
-        try { payload = JSON.parse(dati); } catch (e) { continue; }
-
-        if (nome === 'fonti')  disegnaFonti(payload);
-        if (nome === 'testo')  { testo += payload; scrivi(); }
-        if (nome === 'errore') {
-          $('avviso').innerHTML = `<div class="cp-errore">${ui.escapeHtml(payload.messaggio || 'errore')}</div>`;
-        }
-        if (nome === 'fine') {
-          idDomanda = payload.query_id || null;
-          if (payload.escalation) {
-            $('avviso').innerHTML =
-              '<div class="cp-avviso">Questa non la so. Premi "Passa a Pellegrino" e gli arriva una task con la tua domanda.</div>';
-          }
-        }
-      }
+      for (const b of blocchi) usaBlocco(b);
     }
     $('risposta').innerHTML = testo ? ui.escapeHtml(testo) : '';
     if (!testo) $('risposta').className = 'cp-risposta vuota';

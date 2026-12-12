@@ -318,22 +318,42 @@ Deno.serve(async (req) => {
         const lettore = r.body.getReader();
         const dec = new TextDecoder();
         let resto = "";
+
+        const usaRiga = (riga: string) => {
+          if (!riga.startsWith("data: ")) return;
+          try {
+            const ev = JSON.parse(riga.slice(6));
+            if (ev.type === "content_block_delta" && ev.delta?.text) {
+              inSospeso += ev.delta.text;
+              spingi(false);
+            }
+          } catch { /* righe di servizio del flusso */ }
+        };
+
         while (true) {
           const { done, value } = await lettore.read();
-          if (done) break;
+          if (done) {
+            // La riga che non ha fatto in tempo a chiudersi.
+            //
+            // Il flusso si legge a pezzi di rete, e l'ultima riga di ogni
+            // pezzo resta nel residuo finche' non arriva l'a capo che la
+            // chiude. Quando la connessione finisce di scatto quell'a capo
+            // non arriva mai, e buttare il residuo vuol dire buttare la
+            // fine della risposta: "Un conto personale con referen", a
+            // meta' parola. E' successo su due risposte vere su tre.
+            //
+            // decode() senza argomenti svuota anche il decodificatore, che
+            // tiene in sospeso i byte di una lettera accentata spezzata.
+            resto += dec.decode();
+            if (resto) usaRiga(resto);
+            break;
+          }
           resto += dec.decode(value, { stream: true });
           const righe = resto.split("\n");
           resto = righe.pop() ?? "";
           for (const riga of righe) {
-            if (!riga.startsWith("data: ")) continue;
-            try {
-              const ev = JSON.parse(riga.slice(6));
-              if (ev.type === "content_block_delta" && ev.delta?.text) {
-                inSospeso += ev.delta.text;
-                spingi(false);
-                if (stato.interrotto) break;
-              }
-            } catch { /* righe di servizio del flusso */ }
+            usaRiga(riga);
+            if (stato.interrotto) break;
           }
           if (stato.interrotto) break;
         }

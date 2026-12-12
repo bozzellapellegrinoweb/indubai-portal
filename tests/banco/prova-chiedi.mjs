@@ -53,7 +53,12 @@ function stub(scenario) { return `
     if (!String(url).includes('pellegrino-bot')) return vero(url, opt);
     window.__chiamata = JSON.parse(opt.body);
     window.__intestazioni = opt.headers;
-    const pezzi = SCENARIO.eventi.map(([n,d]) => 'event: '+n+'\\ndata: '+JSON.stringify(d)+'\\n\\n');
+    let pezzi = SCENARIO.eventi.map(([n,d]) => 'event: '+n+'\\ndata: '+JSON.stringify(d)+'\\n\\n');
+    /* Una connessione che cade non chiude l'ultimo blocco con la riga
+       vuota. Il 12 dicembre 2026 due risposte vere su tre finivano a
+       meta' parola — "Un conto personale con referen" — perche' il
+       residuo veniva buttato invece di essere usato. */
+    if (SCENARIO.troncato) pezzi[pezzi.length-1] = pezzi[pezzi.length-1].replace(/\\n\\n$/, '');
     const flusso = new ReadableStream({
       start(c) {
         const enc = new TextEncoder();
@@ -192,6 +197,24 @@ let ko=0; const check=(n,c,x='')=>{console.log((c?'  OK  ':'  KO  ')+n+(c?'':'  
         await page.locator('#avviso').textContent());
   await browser.close();
 }
+// ── la connessione cade senza chiudere l'ultimo blocco ──────────────
+{
+  const CODA = 'Un conto personale con referenze si apre in una settimana.';
+  const { browser, page } = await apri({ troncato: true, eventi: [
+    ['fonti', FONTI],
+    ['testo', 'Il conto si apre dopo la costituzione. '],
+    ['testo', CODA],
+  ]});
+  await page.fill('#domanda', 'Cosa serve per aprire un conto a una FZCO');
+  await page.click('#btn-chiedi');
+  await page.waitForTimeout(700);
+  const mostrato = await page.locator('#risposta').textContent();
+  check('non perde la fine quando la connessione cade',
+        mostrato.includes(CODA), JSON.stringify(mostrato.slice(-46)));
+  check('e non finisce a meta parola', !/\breferen$/.test(mostrato.trim()));
+  await browser.close();
+}
+
 srv.close();
 console.log(ko ? `\n${ko} controlli falliti` : '\nTutti i controlli passati');
 process.exit(ko?1:0);
