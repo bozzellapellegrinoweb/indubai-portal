@@ -14,9 +14,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Non 'latest': quella parola fa risolvere la versione chiedendola
+      # all'API di GitHub senza autenticazione, e il 12 dicembre 2026 il
+      # deploy e' morto con "Failed to resolve latest Supabase CLI
+      # release: rate limit exceeded" — prima ancora di toccare una
+      # funzione. L'azione non accetta un token con cui autenticarsi, ma
+      # accetta un intervallo semver di npm, che si risolve dal registro
+      # npm e non passa da quell'API. In piu' una versione fissata rende
+      # ripetibile il deploy: con 'latest' la stessa commit si
+      # distribuiva con CLI diverse in giorni diversi.
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: ^3.6
 
       # --yes serve: dalla CLI di novembre 2026 il deploy di piu' di una
       # funzione chiede conferma, e su un runner senza terminale fallisce
