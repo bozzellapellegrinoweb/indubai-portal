@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <link rel="apple-touch-icon" sizes="180x180" href="/img/apple-touch-icon.png">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Chiedi a Pellegrino — InDubai Portal</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/config.js"></script>
+  <link rel="manifest" href="/manifest-admin.json">
+  <meta name="theme-color" content="#14161a">
+  <style>
+    .cp-wrap   { max-width:760px; margin:0 auto; }
+    .cp-box    { background:var(--surface); border:1.5px solid var(--border); border-radius:16px; padding:14px; }
+    .cp-domanda{ width:100%; border:none; background:transparent; color:var(--text); resize:none;
+                 font-family:inherit; font-size:16px; line-height:1.5; min-height:64px; outline:none; }
+    .cp-sotto  { display:flex; align-items:center; gap:10px; margin-top:8px; }
+    .cp-sotto .hint { font-size:12px; color:var(--text-muted); flex:1; }
+
+    .cp-risposta { margin-top:18px; font-size:15.5px; line-height:1.65; white-space:pre-wrap;
+                   word-wrap:break-word; }
+    .cp-risposta.vuota { color:var(--text-muted); font-style:italic; }
+    .cp-cursore { display:inline-block; width:8px; height:17px; background:var(--primary);
+                  vertical-align:-2px; animation:cp-lampeggia 1s steps(2) infinite; }
+    @keyframes cp-lampeggia { 50% { opacity:0 } }
+
+    .cp-azioni { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:16px; }
+    .cp-pollice { background:transparent; border:1.5px solid var(--border); color:var(--text-muted);
+                  border-radius:10px; padding:6px 12px; font-size:14px; cursor:pointer; font-family:inherit; }
+    .cp-pollice:hover  { border-color:var(--primary); color:var(--text); }
+    .cp-pollice.scelto { border-color:var(--primary); color:var(--primary); font-weight:700; }
+
+    .cp-fonti-titolo { margin-top:20px; font-size:12px; font-weight:800; letter-spacing:.06em;
+                       text-transform:uppercase; color:var(--text-muted); cursor:pointer;
+                       display:flex; align-items:center; gap:8px; user-select:none; }
+    .cp-fonti { display:none; margin-top:10px; border:1px solid var(--border); border-radius:12px;
+                overflow:hidden; }
+    .cp-fonti.aperte { display:block; }
+    .cp-fonte  { padding:10px 13px; border-bottom:1px solid var(--border); font-size:13px; }
+    .cp-fonte:last-child { border-bottom:none; }
+    .cp-fonte-tit { font-weight:700; line-height:1.35; }
+    .cp-fonte-sot { font-size:11.5px; color:var(--text-muted); margin-top:3px; }
+    .cp-tag { font-size:10px; font-weight:800; padding:2px 6px; border-radius:5px; margin-left:6px;
+              vertical-align:1px; white-space:nowrap; display:inline-block; }
+    .cp-rischio { background:#422006; color:#fcd34d; }
+    .cp-daver   { background:#1e293b; color:#94a3b8; }
+    .cp-cliente { background:#312e81; color:#c7d2fe; }
+
+    .cp-avviso { margin-top:14px; padding:11px 13px; border-radius:11px; font-size:13.5px;
+                 line-height:1.5; background:#422006; color:#fcd34d; }
+    .cp-errore { margin-top:14px; padding:11px 13px; border-radius:11px; font-size:13.5px;
+                 background:rgba(220,38,38,.12); color:#fca5a5; }
+
+    .cp-esempi { margin-top:22px; }
+    .cp-esempio { display:block; width:100%; text-align:left; background:transparent;
+                  border:1px solid var(--border); border-radius:11px; padding:9px 13px;
+                  margin-bottom:8px; color:var(--text-muted); font-size:13.5px; cursor:pointer;
+                  font-family:inherit; }
+    .cp-esempio:hover { border-color:var(--primary); color:var(--text); }
+
+    /* Sul telefono il suggerimento sulla tastiera occupa due righe e non
+       serve a niente: li' non c'e' una tastiera con Maiusc+Invio. */
+    @media (max-width: 560px) {
+      .cp-sotto .hint { display:none; }
+      .cp-sotto { justify-content:flex-end; }
+    }
+  </style>
+</head>
+<body>
+<div class="app-layout">
+  <div class="main-content">
+    <div class="topbar">
+      <div>
+        <div class="topbar-title">Chiedi a Pellegrino</div>
+        <div class="topbar-subtitle">Quello che so, senza disturbarlo</div>
+      </div>
+    </div>
+
+    <div class="page-content">
+      <div class="cp-wrap">
+        <div class="cp-box">
+          <textarea class="cp-domanda" id="domanda" rows="2"
+            placeholder="Scrivi la domanda. Per esempio, quanto costa rinnovare una licenza IFZA"></textarea>
+          <div class="cp-sotto">
+            <span class="hint" id="hint">Invio per chiedere, Maiusc+Invio per andare a capo</span>
+            <button class="btn btn-accent" id="btn-chiedi">Chiedi</button>
+          </div>
+        </div>
+
+        <div id="esito" style="display:none">
+          <div class="cp-risposta" id="risposta"></div>
+          <div id="avviso"></div>
+
+          <div class="cp-azioni" id="azioni" style="display:none">
+            <button class="cp-pollice" id="su"  onclick="vota(true)">Mi è servita</button>
+            <button class="cp-pollice" id="giu" onclick="vota(false)">Non mi è servita</button>
+            <button class="btn btn-ghost btn-sm" id="btn-passa" onclick="passaAPellegrino()"
+                    style="margin-left:auto">Passa a Pellegrino</button>
+          </div>
+
+          <div class="cp-fonti-titolo" id="fonti-titolo" onclick="apriFonti()" style="display:none">
+            <span id="fonti-conta"></span>
+          </div>
+          <div class="cp-fonti" id="fonti"></div>
+        </div>
+
+        <div class="cp-esempi" id="esempi">
+          <div style="font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);margin-bottom:10px">Prova con</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/js/supabase.js"></script>
+<script src="/js/app.js"></script>
+<script src="/js/i18n.js"></script>
+<script src="/js/notify.js"></script>
+<script>
+// Chiedi a Pellegrino.
+//
+// La pagina non tocca mai le tabelle del cervello. Manda la domanda a
+// pellegrino-bot, che e' l'unico che le legge, e riceve un flusso di eventi.
+// Qui dentro non c'e' nessun filtro sui permessi, ed e' giusto cosi': il
+// filtro e' nella query del database. Una pagina che decide cosa mostrare
+// ha gia' ricevuto quello che nasconde.
+
+const INDIRIZZO = (window.ENV_SUPABASE_URL || '') + '/functions/v1/pellegrino-bot';
+
+const ESEMPI = [
+  'Quanto tempo serve per rinnovare una licenza IFZA',
+  'Quando scade il Corporate Tax per una societa aperta a marzo',
+  'Cosa serve per aprire un conto a una FZCO appena costituita',
+  'Come funziona il TRC e quanti giorni bisogna stare nei Emirati',
+];
+
+let idDomanda = null;
+let ultimaDomanda = '';
+let fontiUltima = [];
+let inCorso = false;
+
+const $ = (id) => document.getElementById(id);
+
+function mostraEsempi() {
+  const box = $('esempi');
+  ESEMPI.forEach(t => {
+    const b = document.createElement('button');
+    b.className = 'cp-esempio';
+    b.textContent = t;
+    b.onclick = () => { $('domanda').value = t; chiedi(); };
+    box.appendChild(b);
+  });
+}
+
+function disegnaFonti(fonti) {
+  fontiUltima = fonti || [];
+  if (!fontiUltima.length) {
+    $('fonti-titolo').style.display = 'none';
+    return;
+  }
+  $('fonti-titolo').style.display = 'flex';
+  $('fonti-conta').textContent =
+    `${fontiUltima.length} ${fontiUltima.length === 1 ? 'fonte' : 'fonti'} · mostra`;
+  $('fonti').innerHTML = fontiUltima.map(f => `
+    <div class="cp-fonte">
+      <div class="cp-fonte-tit">${ui.escapeHtml(f.titolo || '')}
+        ${f.rischio_alto ? '<span class="cp-tag cp-rischio">DA CONFERMARE</span>' : ''}
+        ${f.affidabilita === 'da_verificare' && !f.rischio_alto ? '<span class="cp-tag cp-daver">NON VERIFICATA</span>' : ''}
+        ${f.cliente_nome ? `<span class="cp-tag cp-cliente">${ui.escapeHtml(f.cliente_nome)}</span>` : ''}
+      </div>
+      <div class="cp-fonte-sot">${ui.escapeHtml(f.fonte || '')}${f.fonte_data ? ' · ' + ui.formatDate(f.fonte_data) : ''}</div>
+    </div>`).join('');
+}
+
+window.apriFonti = function () {
+  const b = $('fonti');
+  b.classList.toggle('aperte');
+  $('fonti-conta').textContent =
+    `${fontiUltima.length} ${fontiUltima.length === 1 ? 'fonte' : 'fonti'} · ` +
+    (b.classList.contains('aperte') ? 'nascondi' : 'mostra');
+};
+
+async function chiedi() {
+  if (inCorso) return;
+  const domanda = $('domanda').value.trim();
+  if (domanda.length < 3) { $('domanda').focus(); return; }
+
+  inCorso = true;
+  idDomanda = null;
+  ultimaDomanda = domanda;
+  $('btn-chiedi').disabled = true;
+  $('btn-chiedi').textContent = 'Sto pensando';
+  $('esempi').style.display = 'none';
+  $('esito').style.display = '';
+  $('azioni').style.display = 'none';
+  $('avviso').innerHTML = '';
+  $('fonti').classList.remove('aperte');
+  $('fonti-titolo').style.display = 'none';
+  $('risposta').className = 'cp-risposta';
+  $('risposta').innerHTML = '<span class="cp-cursore"></span>';
+  $('su').classList.remove('scelto');
+  $('giu').classList.remove('scelto');
+
+  let testo = '';
+  const scrivi = () => {
+    $('risposta').innerHTML = ui.escapeHtml(testo) + '<span class="cp-cursore"></span>';
+  };
+
+  try {
+    const sessione = sb.getSession();
+    const r = await fetch(INDIRIZZO, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: window.ENV_SUPABASE_ANON_KEY,
+        Authorization: 'Bearer ' + (sessione?.access_token || ''),
+      },
+      body: JSON.stringify({ domanda }),
+    });
+
+    if (!r.ok || !r.body) {
+      let messaggio = 'Non sono riuscito a rispondere.';
+      try { messaggio = (await r.json())?.errore || messaggio; } catch (e) {}
+      $('risposta').innerHTML = '';
+      $('avviso').innerHTML = `<div class="cp-errore">${ui.escapeHtml(messaggio)}</div>`;
+      return;
+    }
+
+    // Il flusso arriva a eventi. Si legge a mano perche' EventSource non sa
+    // fare una POST, e qui la domanda deve viaggiare nel corpo.
+    const lettore = r.body.getReader();
+    const dec = new TextDecoder();
+    let resto = '';
+    while (true) {
+      const { done, value } = await lettore.read();
+      if (done) break;
+      resto += dec.decode(value, { stream: true });
+      const blocchi = resto.split('\n\n');
+      resto = blocchi.pop() || '';
+      for (const b of blocchi) {
+        const nome = /^event: (.+)$/m.exec(b)?.[1];
+        const dati = /^data: (.*)$/m.exec(b)?.[1];
+        if (!nome || dati === undefined) continue;
+        let payload = null;
+        try { payload = JSON.parse(dati); } catch (e) { continue; }
+
+        if (nome === 'fonti')  disegnaFonti(payload);
+        if (nome === 'testo')  { testo += payload; scrivi(); }
+        if (nome === 'errore') {
+          $('avviso').innerHTML = `<div class="cp-errore">${ui.escapeHtml(payload.messaggio || 'errore')}</div>`;
+        }
+        if (nome === 'fine') {
+          idDomanda = payload.query_id || null;
+          if (payload.escalation) {
+            $('avviso').innerHTML =
+              '<div class="cp-avviso">Questa non la so. Premi "Passa a Pellegrino" e gli arriva una task con la tua domanda.</div>';
+          }
+        }
+      }
+    }
+    $('risposta').innerHTML = testo ? ui.escapeHtml(testo) : '';
+    if (!testo) $('risposta').className = 'cp-risposta vuota';
+    $('azioni').style.display = 'flex';
+  } catch (e) {
+    $('risposta').innerHTML = '';
+    $('avviso').innerHTML = `<div class="cp-errore">${ui.escapeHtml(e.message || 'errore di rete')}</div>`;
+  } finally {
+    inCorso = false;
+    $('btn-chiedi').disabled = false;
+    $('btn-chiedi').textContent = 'Chiedi';
+  }
+}
+
+window.vota = async function (utile) {
+  if (!idDomanda) return;
+  $('su').classList.toggle('scelto', utile);
+  $('giu').classList.toggle('scelto', !utile);
+  try {
+    await sb.db.update('brain_queries', `id=eq.${idDomanda}`, { utile }, { returning: false });
+  } catch (e) {
+    ui.showToast('Non sono riuscito a registrare il voto', 'error');
+  }
+};
+
+window.passaAPellegrino = async function () {
+  const btn = $('btn-passa');
+  btn.disabled = true;
+  try {
+    const admin = (await sb.db.select('profiles', {
+      columns: 'id,full_name', filter: 'role=eq.admin', limit: 1,
+    }))?.[0];
+    if (!admin) { ui.showToast('Non trovo a chi assegnarla', 'error'); return; }
+
+    const io = sb.getCurrentProfile();
+    const elenco = fontiUltima.length
+      ? '\n\nVoci che il bot ha consultato\n' + fontiUltima.map(f => '- ' + (f.titolo || '')).join('\n')
+      : '\n\nIl bot non ha trovato nessuna voce.';
+
+    await sb.db.insert('tasks', {
+      title: 'Domanda dal bot — ' + ultimaDomanda.slice(0, 60),
+      description: `${io?.full_name || 'Un collaboratore'} ha chiesto al bot\n\n${ultimaDomanda}${elenco}`,
+      created_by: io?.id,
+      assigned_to: admin.id,
+      category: 'generale',
+      priority: 'normal',
+    });
+
+    if (idDomanda) {
+      await sb.db.update('brain_queries', `id=eq.${idDomanda}`, { escalation: true }, { returning: false }).catch(() => {});
+    }
+    ui.showToast('Passata a ' + (admin.full_name || 'Pellegrino'), 'success');
+    btn.textContent = 'Passata';
+  } catch (e) {
+    ui.showToast('Errore: ' + e.message, 'error');
+    btn.disabled = false;
+  }
+};
+
+$('btn-chiedi').addEventListener('click', chiedi);
+$('domanda').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); chiedi(); }
+});
+$('domanda').addEventListener('input', (e) => {
+  e.target.style.height = 'auto';
+  e.target.style.height = Math.min(e.target.scrollHeight, 200) + 'px';
+});
+
+mostraEsempi();
+</script>
+</body>
+</html>

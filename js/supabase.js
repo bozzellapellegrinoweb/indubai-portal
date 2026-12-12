@@ -172,10 +172,15 @@ const db = {
   },
 
   // Update matching rows
-  async update(table, filter, updates) {
+  // returning:false quando chi scrive non ha il permesso di LEGGERE la riga.
+  // PostgREST con return=representation fa un RETURNING, e il RETURNING ha
+  // bisogno della SELECT: senza, l'aggiornamento riesce ma la risposta e' un
+  // 42501 e sembra fallito. Succede su brain_queries, dove si puo' votare la
+  // propria domanda ma non rileggerla.
+  async update(table, filter, updates, { returning = true } = {}) {
     return sbFetch(`/rest/v1/${table}?${filter}`, {
       method: 'PATCH',
-      prefer: 'return=representation',
+      prefer: returning ? 'return=representation' : 'return=minimal',
       body: JSON.stringify(updates),
     });
   },
