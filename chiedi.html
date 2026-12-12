@@ -72,6 +72,21 @@
       .cp-cervello .scossa { stroke-dasharray:none; opacity:.45 }
     }
 
+    /* Il pannello scuro non e' decorazione: e' quello che fa diventare
+       luce il verde. Sul crema della pagina gli stessi fili sono
+       inchiostro, e il cervello sembra un disegno tecnico. */
+    .cp-scena { display:flex; flex-direction:column; align-items:center; gap:4px;
+                padding:18px 0 8px; }
+    .cp-scena-pannello { position:relative; border-radius:20px; overflow:hidden;
+                         background:
+                           radial-gradient(120% 90% at 50% 20%, #182024 0%, #0e1114 62%, #0b0d10 100%);
+                         box-shadow:0 10px 34px rgba(0,0,0,.22); }
+    .cp-scena canvas { width:320px; height:300px; display:block; }
+    .cp-scena-testo { font-size:14.5px; color:#9fb3a7; text-align:center; min-height:20px;
+                      position:absolute; left:0; right:0; bottom:14px; }
+    .cp-scena.spenta { display:none; }
+    @media (max-width: 640px) { .cp-scena canvas { width:100%; max-width:330px; height:240px; } }
+
     .cp-azioni { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:16px; }
     .cp-pollice { background:transparent; border:1.5px solid var(--border); color:var(--text-muted);
                   border-radius:10px; padding:6px 12px; font-size:14px; cursor:pointer; font-family:inherit; }
@@ -139,6 +154,16 @@
           <div class="cp-sotto">
             <span class="hint" id="hint">Invio per chiedere, Maiusc+Invio per andare a capo</span>
             <button class="btn btn-accent" id="btn-chiedi">Chiedi</button>
+          </div>
+        </div>
+
+        <!-- Il cervello 3D. Sta qui anche a riposo: e' la prima cosa che
+             si vede aprendo la pagina, e una pagina che chiede di
+             fidarsi di quello che sa non puo' sembrare un modulo. -->
+        <div class="cp-scena" id="scena">
+          <div class="cp-scena-pannello">
+            <canvas id="tela-cervello" aria-hidden="true"></canvas>
+            <div class="cp-scena-testo" id="scena-testo"></div>
           </div>
         </div>
 
@@ -289,14 +314,24 @@ async function chiedi() {
   $('fonti').classList.remove('aperte');
   $('fonti-titolo').style.display = 'none';
   $('risposta').className = 'cp-risposta';
-  $('risposta').innerHTML =
-    `<div class="cp-pensa">${CERVELLO}<span class="cp-pensa-testo">` +
-    ATTESE[Math.floor(Math.random() * ATTESE.length)] + '</span></div>';
+  const attesa = ATTESE[Math.floor(Math.random() * ATTESE.length)];
+  if (cervello) {
+    $('scena').classList.remove('spenta');
+    $('scena-testo').textContent = attesa;
+    cervello.stato('pensa');
+    $('risposta').innerHTML = '';
+  } else {
+    $('risposta').innerHTML =
+      `<div class="cp-pensa">${CERVELLO}<span class="cp-pensa-testo">${attesa}</span></div>`;
+  }
   $('su').classList.remove('scelto');
   $('giu').classList.remove('scelto');
 
   let testo = '';
   const scrivi = () => {
+    // Alla prima parola il cervello si fa da parte: da li' in poi la
+    // cosa da leggere e' la risposta, non l'animazione.
+    if (cervello) { $('scena').classList.add('spenta'); cervello.stato('riposo'); }
     $('risposta').innerHTML = ui.escapeHtml(testo) + '<span class="cp-cursore"></span>';
   };
 
@@ -374,6 +409,13 @@ async function chiedi() {
     inCorso = false;
     $('btn-chiedi').disabled = false;
     $('btn-chiedi').textContent = 'Chiedi';
+    if (cervello) {
+      cervello.stato('riposo');
+      $('scena-testo').textContent = '';
+      // Senza risposta la scena resta: se no la pagina sembra vuota.
+      if (testo) $('scena').classList.add('spenta');
+      else $('scena').classList.remove('spenta');
+    }
   }
 }
 
@@ -383,6 +425,7 @@ async function chiedi() {
    buona. Chi non ce l'ha non vede il tasto. */
 const voce = {
   pezzi: [], indice: 0, attivo: false,
+  partita: false, riprovato: false, vigile: null,
 
   disponibile() {
     return typeof window.speechSynthesis !== 'undefined'
@@ -419,30 +462,67 @@ const voce = {
   },
 
   ferma() {
+    clearTimeout(this.vigile);
     this.attivo = false; this.pezzi = []; this.indice = 0;
+    this.partita = false; this.riprovato = false;
     try { window.speechSynthesis.cancel(); } catch (e) {}
     const t = $('btn-voce');
     if (t) { t.textContent = 'Ascolta'; t.classList.remove('parla'); t.setAttribute('aria-pressed', 'false'); }
   },
 
+  /* Su iPhone e iPad la voce tace in silenzio per tre motivi diversi, e
+     nessuno dei tre si vede: l'interruttore del silenzioso, una voce
+     scelta da un elenco che nel frattempo e' cambiato, e la sintesi che
+     resta impantanata dopo un cancel(). Qui si prova a parlare, e se
+     entro un secundo e mezzo non e' partito davvero — onstart non arriva
+     — si riprova una volta sola senza imporre la voce. Se neanche
+     allora parte, lo si dice: un tasto che non fa niente e non spiega
+     perche' e' peggio di un tasto che non c'e'. */
   parte(testo) {
     const pezzi = this.taglia(testo);
     if (!pezzi.length) return;
-    const scelta = this.italiana();
-    this.pezzi = pezzi; this.indice = 0; this.attivo = true;
+    this.pezzi = pezzi; this.indice = 0; this.attivo = true; this.partita = false;
     const t = $('btn-voce');
     t.textContent = 'Ferma'; t.classList.add('parla'); t.setAttribute('aria-pressed', 'true');
-    const dire = () => {
+
+    const dire = (imponiVoce) => {
       if (!this.attivo || this.indice >= this.pezzi.length) { this.ferma(); return; }
       const u = new SpeechSynthesisUtterance(this.pezzi[this.indice]);
+      const scelta = imponiVoce ? this.italiana() : null;
       u.lang = (scelta && scelta.lang) || 'it-IT';
       if (scelta) u.voice = scelta;
       u.rate = 1; u.pitch = 1;
-      u.onend = () => { this.indice += 1; dire(); };
-      u.onerror = () => this.ferma();
+      u.onstart = () => { this.partita = true; };
+      u.onend = () => { this.indice += 1; dire(imponiVoce); };
+      u.onerror = () => { if (this.attivo) this.nonParte(); };
       window.speechSynthesis.speak(u);
     };
-    dire();
+
+    dire(true);
+
+    // Nessun onstart entro un secondo e mezzo: la prima volta si riprova
+    // lasciando scegliere la voce al sistema, la seconda si spiega.
+    clearTimeout(this.vigile);
+    this.vigile = setTimeout(() => {
+      if (!this.attivo || this.partita) return;
+      if (this.riprovato) { this.nonParte(); return; }
+      this.riprovato = true;
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+      this.indice = 0;
+      dire(false);
+      clearTimeout(this.vigile);
+      this.vigile = setTimeout(() => {
+        if (this.attivo && !this.partita) this.nonParte();
+      }, 1500);
+    }, 1500);
+  },
+
+  nonParte() {
+    this.ferma();
+    $('avviso').innerHTML =
+      '<div class="cp-avviso">Non esce audio. Su iPhone e iPad controlla ' +
+      'l\'interruttore del silenzioso sul fianco e il volume: la voce del ' +
+      'sistema passa di li\'.</div>';
   },
 };
 
@@ -538,6 +618,22 @@ if (!voce.disponibile()) {
   window.addEventListener('pagehide', () => voce.ferma());
   window.addEventListener('beforeunload', () => voce.ferma());
 }
+
+/* Il cervello 3D si carica a parte e puo' non arrivare: la rete, un
+   browser senza WebGL, il CDN bloccato. In quel caso la scena si spegne
+   e torna in campo il disegno piatto dentro la risposta, che e' sempre
+   stato li'. Mai una scatola vuota al posto del cervello. */
+let cervello = null;
+(async () => {
+  try {
+    const m = await import('/js/cervello3d.js');
+    cervello = m.accendiCervello($('tela-cervello'));
+    if (!cervello) throw new Error('niente WebGL');
+  } catch (e) {
+    cervello = null;
+    $('scena').classList.add('spenta');
+  }
+})();
 
 mostraEsempi();
 </script>

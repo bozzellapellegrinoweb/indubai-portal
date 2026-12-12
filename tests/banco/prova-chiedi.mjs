@@ -58,13 +58,15 @@ function stub(scenario) { return `
        vuota. Il 12 dicembre 2026 due risposte vere su tre finivano a
        meta' parola — "Un conto personale con referen" — perche' il
        residuo veniva buttato invece di essere usato. */
-    if (SCENARIO.troncato) pezzi[pezzi.length-1] = pezzi[pezzi.length-1].replace(/\\n\\n$/, '');
+    if (SCENARIO.troncato && pezzi.length) pezzi[pezzi.length-1] = pezzi[pezzi.length-1].replace(/\\n\\n$/, '');
     const flusso = new ReadableStream({
       start(c) {
         const enc = new TextEncoder();
         let i = 0;
         const avanti = () => {
-          if (i >= pezzi.length) { c.close(); return; }
+          // "muto": il flusso resta aperto e non arriva mai niente. Serve
+          // a guardare l'attesa, che altrimenti dura quanto un battito.
+          if (i >= pezzi.length) { if (!SCENARIO.muto) c.close(); return; }
           c.enqueue(enc.encode(pezzi[i++]));
           setTimeout(avanti, 15);
         };
@@ -87,6 +89,9 @@ async function apri(scenario) {
   const page = await browser.newPage();
   const errori = []; page.on('pageerror', e=>errori.push(e.message));
   await page.route('**/*', r=>r.continue());
+  // Senza cervello 3D — rete assente, CDN bloccato, niente WebGL — la
+  // pagina deve tornare al disegno piatto, non lasciare un buco nero.
+  if (scenario.senza3d) await page.route('**/js/cervello3d.js', r=>r.abort());
   await page.route('**/OneSignalSDK*', r=>r.abort());
   for (const f of ['i18n.js','notify.js','app.js','supabase.js'])
     await page.route('**/js/'+f, r=>r.fulfill({contentType:'application/javascript',
@@ -212,6 +217,21 @@ let ko=0; const check=(n,c,x='')=>{console.log((c?'  OK  ':'  KO  ')+n+(c?'':'  
   check('non perde la fine quando la connessione cade',
         mostrato.includes(CODA), JSON.stringify(mostrato.slice(-46)));
   check('e non finisce a meta parola', !/\breferen$/.test(mostrato.trim()));
+  await browser.close();
+}
+
+// ── quando il cervello 3D non arriva ────────────────────────────────
+{
+  const { browser, page } = await apri({ senza3d: true, muto: true, eventi: [] });
+  await page.fill('#domanda', 'Quanto costa rinnovare una licenza IFZA');
+  await page.click('#btn-chiedi');
+  await page.waitForTimeout(900);
+  check('senza 3D il pannello si spegne',
+        await page.locator('#scena').evaluate(e=>e.classList.contains('spenta')));
+  check('e torna il cervello piatto nell attesa',
+        await page.locator('#risposta .cp-cervello').count() === 1);
+  check('con la frase accanto',
+        (await page.locator('#risposta').textContent()).trim().length > 5);
   await browser.close();
 }
 
