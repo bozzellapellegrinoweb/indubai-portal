@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <link rel="apple-touch-icon" sizes="180x180" href="/img/apple-touch-icon.png">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Memoria — InDubai Portal</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/config.js"></script>
+  <link rel="manifest" href="/manifest-admin.json">
+  <meta name="theme-color" content="#14161a">
+  <style>
+    .br-wrap { max-width:1100px; margin:0 auto; }
+
+    /* I numeri in cima. Non sono decorazione: dicono quanto lavoro resta
+       e sono tasti, perche' il numero che guardi e' quello che vuoi
+       aprire. */
+    .br-conti { display:grid; grid-template-columns:repeat(auto-fit,minmax(118px,1fr));
+                gap:10px; margin-bottom:18px; }
+    .br-conto { background:var(--surface); border:1.5px solid var(--border); border-radius:12px;
+                padding:11px 13px; text-align:left; cursor:pointer; font-family:inherit;
+                color:var(--text); transition:border-color .15s; }
+    .br-conto:hover  { border-color:var(--primary); }
+    .br-conto.scelto { border-color:var(--accent); }
+    .br-conto-n { font-size:22px; font-weight:800; line-height:1.1; }
+    .br-conto-e { font-size:11px; font-weight:700; letter-spacing:.05em; text-transform:uppercase;
+                  color:var(--text-muted); margin-top:3px; }
+    .br-conto.allarme .br-conto-n { color:var(--warning); }
+
+    .br-linguette { display:flex; gap:6px; margin-bottom:14px; flex-wrap:wrap; }
+    .br-ling { background:transparent; border:1.5px solid var(--border); color:var(--text-muted);
+               border-radius:10px; padding:7px 13px; font-size:14px; cursor:pointer;
+               font-family:inherit; }
+    .br-ling.attiva { border-color:var(--primary); color:var(--primary); font-weight:700; }
+
+    .br-filtri { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; align-items:center; }
+    .br-filtri input, .br-filtri select {
+      background:var(--surface); border:1.5px solid var(--border); border-radius:10px;
+      padding:8px 11px; font-size:14px; font-family:inherit; color:var(--text); outline:none; }
+    .br-filtri input { flex:1; min-width:180px; }
+    .br-filtri input:focus, .br-filtri select:focus { border-color:var(--primary); }
+
+    .br-voce { background:var(--surface); border:1.5px solid var(--border); border-radius:14px;
+               padding:14px 16px; margin-bottom:10px; }
+    .br-voce.aperta { border-color:var(--primary); }
+    .br-tit { font-weight:700; font-size:15px; display:flex; align-items:flex-start;
+              gap:8px; flex-wrap:wrap; cursor:pointer; }
+    .br-tit-testo { flex:1; min-width:200px; }
+    .br-sot { font-size:12px; color:var(--text-muted); margin-top:5px; }
+    .br-corpo { font-size:14.5px; line-height:1.6; white-space:pre-wrap; word-wrap:break-word;
+                margin-top:10px; color:var(--text); }
+    .br-chiusa .br-corpo { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+                           overflow:hidden; color:var(--text-muted); }
+
+    .br-tag { font-size:10px; font-weight:800; letter-spacing:.05em; text-transform:uppercase;
+              padding:2px 7px; border-radius:8px; white-space:nowrap; }
+    .br-t-rischio { background:#78350f; color:#fde68a; }
+    .br-t-verif   { background:#064e3b; color:#6ee7b7; }
+    .br-t-super   { background:#3f3f46; color:#d4d4d8; }
+    .br-t-admin   { background:#4c1d95; color:#ddd6fe; }
+    .br-t-bozza   { background:#1e3a8a; color:#bfdbfe; }
+    .br-t-cliente { background:#1e293b; color:#94a3b8; }
+
+    .br-azioni { display:flex; gap:7px; flex-wrap:wrap; margin-top:12px; align-items:center; }
+    .br-az { background:transparent; border:1.5px solid var(--border); color:var(--text-muted);
+             border-radius:10px; padding:6px 12px; font-size:13.5px; cursor:pointer;
+             font-family:inherit; }
+    .br-az:hover { border-color:var(--primary); color:var(--text); }
+    .br-az.si { border-color:var(--accent); color:var(--accent); font-weight:700; }
+    .br-az.no { border-color:#7f1d1d; color:#fca5a5; }
+    .br-az:disabled { opacity:.45; cursor:default; }
+
+    .br-modifica textarea, .br-modifica input {
+      width:100%; background:var(--bg); border:1.5px solid var(--border); border-radius:10px;
+      padding:9px 11px; font-size:14.5px; font-family:inherit; color:var(--text);
+      line-height:1.6; outline:none; margin-top:8px; }
+    .br-modifica textarea:focus, .br-modifica input:focus { border-color:var(--primary); }
+    .br-modifica label { font-size:11px; font-weight:800; letter-spacing:.05em;
+                         text-transform:uppercase; color:var(--text-muted); display:block;
+                         margin-top:10px; }
+
+    /* Le coppie gemelle, affiancate. Su un telefono vanno una sotto
+       l'altra, perche' due colonne da centottanta pixel non si leggono. */
+    .br-coppia { display:grid; grid-template-columns:1fr 1fr; gap:12px;
+                 background:var(--surface); border:1.5px solid var(--border);
+                 border-radius:14px; padding:14px; margin-bottom:10px; }
+    .br-coppia.discorde { border-color:#78350f; }
+    .br-lato { min-width:0; }
+    .br-coppia-capo { grid-column:1/-1; font-size:11px; font-weight:800; letter-spacing:.05em;
+                      text-transform:uppercase; color:var(--text-muted); }
+    @media (max-width: 760px) { .br-coppia { grid-template-columns:1fr; } }
+
+    .br-vuoto { text-align:center; color:var(--text-muted); padding:36px 10px; font-size:14.5px; }
+    .br-altro { display:block; width:100%; margin-top:10px; }
+    .br-nota  { font-size:13px; color:var(--text-muted); background:var(--bg);
+                border-left:3px solid var(--border); padding:8px 11px; border-radius:0 8px 8px 0;
+                margin-top:8px; }
+  </style>
+</head>
+<body>
+<div class="app-layout">
+  <div class="main-content">
+    <div class="topbar">
+      <div>
+        <div class="topbar-title">Memoria</div>
+        <div class="topbar-subtitle">Quello che il bot sa, e da dove lo sa</div>
+      </div>
+    </div>
+
+    <div class="page-content">
+      <div class="br-wrap">
+        <div class="br-conti" id="conti"></div>
+
+        <div class="br-linguette">
+          <button class="br-ling attiva" data-vista="voci"    onclick="vaiA('voci')">Le voci</button>
+          <button class="br-ling"        data-vista="bozze"   onclick="vaiA('bozze')">Dalle tue risposte</button>
+          <button class="br-ling"        data-vista="gemelle" onclick="vaiA('gemelle')">Si somigliano</button>
+        </div>
+
+        <div id="vista-voci">
+          <div class="br-filtri">
+            <input id="f-testo" placeholder="Cerca nel titolo, nella risposta, nel cliente">
+            <select id="f-argomento"><option value="">Ogni argomento</option></select>
+            <select id="f-affidabilita">
+              <option value="">Ogni stato</option>
+              <option value="da_verificare">Da verificare</option>
+              <option value="verificata">Verificate</option>
+              <option value="superata">Superate</option>
+            </select>
+            <select id="f-fonte">
+              <option value="">Ogni fonte</option>
+              <option value="gmail">Gmail</option>
+              <option value="whatsapp">WhatsApp</option>
+              <option value="drive">Drive</option>
+              <option value="blog">Blog</option>
+              <option value="portale">Portale</option>
+              <option value="memoria">Memoria</option>
+              <option value="manuale">Manuale</option>
+            </select>
+          </div>
+          <div id="elenco"></div>
+        </div>
+
+        <div id="vista-bozze" style="display:none"></div>
+
+        <div id="vista-gemelle" style="display:none">
+          <div class="br-filtri">
+            <button class="br-ling attiva" id="btn-discordi" onclick="soloDiscordi()">
+              Solo quelle con un numero di mezzo
+            </button>
+          </div>
+          <div id="gemelle"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/js/supabase.js"></script>
+<script src="/js/app.js"></script>
+<script src="/js/i18n.js"></script>
+<script src="/js/notify.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const INDIRIZZO = (window.ENV_SUPABASE_URL || '') + '/functions/v1/brain-cura';
+
+let conti = null, eAdmin = false, vista = 'voci';
+let pagina = 0, totale = 0, voci = [], aperta = null;
+let gemelleSolo = true;
+
+/* Tutto passa dalla edge function: le tabelle brain_* non sono
+   raggiungibili dal browser, e non e' una dimenticanza. */
+async function cura(corpo) {
+  const sessione = sb.getSession();
+  const r = await fetch(INDIRIZZO, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: window.ENV_SUPABASE_ANON_KEY,
+      Authorization: 'Bearer ' + (sessione?.access_token || ''),
+    },
+    body: JSON.stringify(corpo),
+  });
+  const dati = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(dati.errore || ('errore ' + r.status));
+  return dati;
+}
+
+// ── I numeri in cima ─────────────────────────────────────────────────
+const CONTI = [
+  { k: 'da_verificare', e: 'da verificare', filtro: { affidabilita: 'da_verificare' } },
+  { k: 'verificate',    e: 'verificate',    filtro: { affidabilita: 'verificata' } },
+  { k: 'rischio',       e: 'con un numero', filtro: { rischio: true }, allarme: true },
+  { k: 'bozze',         e: 'dalle risposte', vista: 'bozze' },
+  { k: 'solo_admin',    e: 'riservate',     filtro: { visibilita: 'solo_admin' }, soloAdmin: true },
+  { k: 'domande_7g',    e: 'domande, 7 gg' },
+];
+
+function disegnaConti() {
+  if (!conti) return;
+  $('conti').innerHTML = CONTI
+    .filter(c => !c.soloAdmin || eAdmin)
+    .map(c => `<button class="br-conto${c.allarme ? ' allarme' : ''}" data-k="${c.k}"
+                 onclick="scegliConto('${c.k}')">
+        <div class="br-conto-n">${conti[c.k] ?? 0}</div>
+        <div class="br-conto-e">${c.e}</div>
+      </button>`).join('');
+}
+
+window.scegliConto = function (k) {
+  const c = CONTI.find(x => x.k === k);
+  if (!c) return;
+  if (c.vista) { vaiA(c.vista); return; }
+  if (!c.filtro) return;
+  vaiA('voci');
+  $('f-affidabilita').value = c.filtro.affidabilita || '';
+  filtroExtra = {};
+  if (c.filtro.rischio) filtroExtra.rischio = true;
+  if (c.filtro.visibilita) filtroExtra.visibilita = c.filtro.visibilita;
+  document.querySelectorAll('.br-conto').forEach(b => b.classList.toggle('scelto', b.dataset.k === k));
+  pagina = 0; voci = []; caricaVoci();
+};
+
+let filtroExtra = {};
+
+// ── Le linguette ─────────────────────────────────────────────────────
+window.vaiA = function (v) {
+  vista = v;
+  document.querySelectorAll('.br-ling[data-vista]')
+    .forEach(b => b.classList.toggle('attiva', b.dataset.vista === v));
+  $('vista-voci').style.display    = v === 'voci' ? '' : 'none';
+  $('vista-bozze').style.display   = v === 'bozze' ? '' : 'none';
+  $('vista-gemelle').style.display = v === 'gemelle' ? '' : 'none';
+  if (v === 'bozze' && !$('vista-bozze').dataset.fatto) caricaBozze();
+  if (v === 'gemelle' && !$('gemelle').dataset.fatto) caricaGemelle();
+};
+
+// ── L'elenco ─────────────────────────────────────────────────────────
+function etichette(v) {
+  const t = [];
+  if (!v.attivo && v.affidabilita !== 'superata') t.push('<span class="br-tag br-t-bozza">BOZZA</span>');
+  if (v.rischio_alto) t.push('<span class="br-tag br-t-rischio">UN NUMERO</span>');
+  if (v.affidabilita === 'verificata') t.push('<span class="br-tag br-t-verif">VERIFICATA</span>');
+  if (v.affidabilita === 'superata')   t.push('<span class="br-tag br-t-super">SUPERATA</span>');
+  if (v.visibilita === 'solo_admin')   t.push('<span class="br-tag br-t-admin">RISERVATA</span>');
+  if (v.cliente_nome) t.push(`<span class="br-tag br-t-cliente">${ui.escapeHtml(v.cliente_nome)}</span>`);
+  return t.join('');
+}
+
+function rigaVoce(v) {
+  const apertaQui = aperta === v.id;
+  const data = v.fonte_data ? ' · ' + ui.formatDate(v.fonte_data) : '';
+  return `<div class="br-voce ${apertaQui ? 'aperta' : 'br-chiusa'}" data-id="${v.id}">
+      <div class="br-tit" onclick="apri('${v.id}')">
+        <span class="br-tit-testo">${ui.escapeHtml(v.titolo || '(senza titolo)')}</span>
+        ${etichette(v)}
+      </div>
+      <div class="br-sot">${ui.escapeHtml(v.fonte || '')}${data}${v.argomento ? ' · ' + ui.escapeHtml(v.argomento) : ''}</div>
+      ${apertaQui ? modulo(v) : `<div class="br-corpo">${ui.escapeHtml(v.risposta || '')}</div>`}
+    </div>`;
+}
+
+function modulo(v) {
+  return `<div class="br-modifica">
+      <label>Titolo</label>
+      <input id="m-titolo" value="${ui.escapeHtml(v.titolo || '')}">
+      <label>Risposta</label>
+      <textarea id="m-risposta" rows="9">${ui.escapeHtml(v.risposta || '')}</textarea>
+      <label>Argomento</label>
+      <input id="m-argomento" value="${ui.escapeHtml(v.argomento || '')}">
+      <div class="br-azioni">
+        <button class="br-az si" onclick="salva('${v.id}')">Salva</button>
+        <button class="br-az" onclick="stato('${v.id}','verificata')">L'ho verificata</button>
+        <button class="br-az no" onclick="stato('${v.id}','superata')">Non vale piu'</button>
+        <button class="br-az" onclick="apri(null)" style="margin-left:auto">Chiudi</button>
+      </div>
+    </div>`;
+}
+
+window.apri = function (id) { aperta = (aperta === id) ? null : id; disegnaElenco(); };
+
+function disegnaElenco() {
+  if (!voci.length) {
+    $('elenco').innerHTML = '<div class="br-vuoto">Nessuna voce con questi filtri.</div>';
+    return;
+  }
+  const ancora = voci.length < totale;
+  $('elenco').innerHTML = voci.map(rigaVoce).join('')
+    + (ancora ? `<button class="br-az br-altro" onclick="altre()">Altre ${totale - voci.length}</button>` : '')
+    + `<div class="br-sot" style="text-align:center;margin-top:10px">${voci.length} di ${totale}</div>`;
+}
+
+async function caricaVoci() {
+  try {
+    const r = await cura({
+      azione: 'elenco', pagina,
+      testo: $('f-testo').value.trim(),
+      argomento: $('f-argomento').value,
+      affidabilita: $('f-affidabilita').value,
+      fonte: $('f-fonte').value,
+      ...filtroExtra,
+    });
+    totale = r.totale;
+    voci = pagina === 0 ? r.voci : voci.concat(r.voci);
+    disegnaElenco();
+  } catch (e) {
+    $('elenco').innerHTML = `<div class="br-vuoto">${ui.escapeHtml(e.message)}</div>`;
+  }
+}
+
+window.altre = function () { pagina += 1; caricaVoci(); };
+
+window.salva = async function (id) {
+  try {
+    const r = await cura({ azione: 'salva', id, campi: {
+      titolo: $('m-titolo').value.trim(),
+      risposta: $('m-risposta').value.trim(),
+      argomento: $('m-argomento').value.trim() || null,
+    }});
+    const i = voci.findIndex(v => v.id === id);
+    if (i >= 0) voci[i] = { ...voci[i], ...r.voce };
+    aperta = null; disegnaElenco();
+    ui.showToast('Salvata. Il bot la ricerchera col testo nuovo entro un minuto', 'success');
+  } catch (e) { ui.showToast('Errore: ' + e.message, 'error'); }
+};
+
+window.stato = async function (id, a) {
+  try {
+    const r = await cura({ azione: 'stato', id, a });
+    const i = voci.findIndex(v => v.id === id);
+    if (i >= 0) voci[i] = { ...voci[i], ...r.voce };
+    aperta = null; disegnaElenco();
+    await caricaConti();
+    ui.showToast(a === 'superata' ? 'Tolta dal cervello' : 'Segnata verificata', 'success');
+  } catch (e) { ui.showToast('Errore: ' + e.message, 'error'); }
+};
+
+// ── Le bozze nate dalle risposte di Pellegrino ───────────────────────
+async function caricaBozze() {
+  $('vista-bozze').dataset.fatto = '1';
+  try {
+    const r = await cura({ azione: 'bozze' });
+    if (!r.bozze.length) {
+      $('vista-bozze').innerHTML =
+        '<div class="br-vuoto">Nessuna domanda e ancora tornata indietro.<br>' +
+        'Quando chiudi una task nata da "Passa a Pellegrino", la tua risposta compare qui.</div>';
+      return;
+    }
+    $('vista-bozze').innerHTML = r.bozze.map(b => {
+      const d = b.doc;
+      if (!d) {
+        return `<div class="br-voce">
+            <div class="br-tit"><span class="br-tit-testo">${ui.escapeHtml(b.domanda?.domanda || 'Domanda')}</span></div>
+            <div class="br-nota">${ui.escapeHtml(b.nota || 'In attesa che la task si chiuda.')}</div>
+          </div>`;
+      }
+      return `<div class="br-voce">
+          <div class="br-tit">
+            <span class="br-tit-testo">${ui.escapeHtml(d.titolo || '')}</span>
+            ${d.attivo ? '<span class="br-tag br-t-verif">NEL CERVELLO</span>'
+                       : '<span class="br-tag br-t-bozza">BOZZA</span>'}
+          </div>
+          <div class="br-corpo">${ui.escapeHtml(d.risposta || '')}</div>
+          ${d.attivo ? '' : `<div class="br-azioni">
+            <button class="br-az si" onclick="stato('${d.id}','verificata')">Mettila nel cervello</button>
+            <button class="br-az no" onclick="stato('${d.id}','superata')">Lasciala fuori</button>
+          </div>`}
+        </div>`;
+    }).join('');
+  } catch (e) {
+    $('vista-bozze').innerHTML = `<div class="br-vuoto">${ui.escapeHtml(e.message)}</div>`;
+  }
+}
+
+// ── Le voci che si somigliano ────────────────────────────────────────
+window.soloDiscordi = function () {
+  gemelleSolo = !gemelleSolo;
+  $('btn-discordi').classList.toggle('attiva', gemelleSolo);
+  caricaGemelle();
+};
+
+function lato(t, r, f, d, aff, rischio) {
+  return `<div class="br-lato">
+      <div class="br-tit"><span class="br-tit-testo">${ui.escapeHtml(t || '')}</span>
+        ${rischio ? '<span class="br-tag br-t-rischio">UN NUMERO</span>' : ''}</div>
+      <div class="br-sot">${ui.escapeHtml(f || '')}${d ? ' · ' + ui.formatDate(d) : ''} · ${ui.escapeHtml(aff || '')}</div>
+      <div class="br-corpo" style="-webkit-line-clamp:5;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden">${ui.escapeHtml(r || '')}</div>
+    </div>`;
+}
+
+async function caricaGemelle() {
+  $('gemelle').dataset.fatto = '1';
+  $('gemelle').innerHTML = '<div class="br-vuoto">Sto confrontando…</div>';
+  try {
+    const r = await cura({ azione: 'gemelle', solo_discordi: gemelleSolo });
+    if (!r.coppie.length) {
+      $('gemelle').innerHTML = '<div class="br-vuoto">Nessuna coppia da guardare.</div>';
+      return;
+    }
+    $('gemelle').innerHTML = r.coppie.map(c => `
+      <div class="br-coppia${c.discorde ? ' discorde' : ''}">
+        <div class="br-coppia-capo">
+          ${c.discorde ? 'Da guardare' : 'Doppione'} ·
+          ${c.giorni > 0 ? c.giorni + ' giorni fra le due' : 'stessa data'}
+        </div>
+        ${lato(c.a_titolo, c.a_risposta, c.a_fonte, c.a_data, c.a_aff, c.a_rischio)}
+        ${lato(c.b_titolo, c.b_risposta, c.b_fonte, c.b_data, c.b_aff, c.b_rischio)}
+      </div>`).join('');
+  } catch (e) {
+    $('gemelle').innerHTML = `<div class="br-vuoto">${ui.escapeHtml(e.message)}</div>`;
+  }
+}
+
+// ── Avvio ────────────────────────────────────────────────────────────
+async function caricaConti() {
+  const r = await cura({ azione: 'conti' });
+  conti = r.conti; eAdmin = r.admin;
+  disegnaConti();
+  const sel = $('f-argomento');
+  if (sel.options.length <= 1 && Array.isArray(conti.argomenti)) {
+    sel.innerHTML = '<option value="">Ogni argomento</option>' +
+      conti.argomenti.map(a => `<option value="${ui.escapeHtml(a.argomento)}">${ui.escapeHtml(a.argomento)} (${a.n})</option>`).join('');
+  }
+}
+
+let attesaRicerca = null;
+['f-testo'].forEach(id => $(id).addEventListener('input', () => {
+  clearTimeout(attesaRicerca);
+  attesaRicerca = setTimeout(() => { pagina = 0; caricaVoci(); }, 320);
+}));
+['f-argomento', 'f-affidabilita', 'f-fonte'].forEach(id =>
+  $(id).addEventListener('change', () => { pagina = 0; filtroExtra = {}; caricaVoci(); }));
+
+(async () => {
+  await sb.requireAuth();
+  /* Il permesso lo decide la edge function, che e' l'unica a poter
+     leggere le voci. Qui si gestisce solo il rifiuto, perche' una pagina
+     che resta vuota senza dire niente sembra rotta. */
+  try {
+    await caricaConti();
+    await caricaVoci();
+  } catch (e) {
+    document.querySelector('.br-wrap').innerHTML =
+      `<div class="br-vuoto">${ui.escapeHtml(e.message)}</div>`;
+  }
+})();
+</script>
+</body>
+</html>

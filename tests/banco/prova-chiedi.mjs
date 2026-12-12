@@ -33,7 +33,7 @@ await new Promise(x=>srv.listen(0,x)); const base='http://127.0.0.1:'+srv.addres
 function stub(scenario) { return `
   window.ENV_SUPABASE_URL = 'https://finto.supabase.co';
   window.ENV_SUPABASE_ANON_KEY = 'anon-finta';
-  window.__patch = []; window.__insert = []; window.__toast = [];
+  window.__patch = []; window.__insert = []; window.__toast = []; window.__rpc = [];
   const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   window.ui = { escapeHtml: esc, showToast:(m,t)=>window.__toast.push({m,t}), formatDate:d=>d };
   window.sb = {
@@ -44,6 +44,7 @@ function stub(scenario) { return `
       select: async (t,o)=> t==='profiles' ? [{ id:'u-pell', full_name:'Pellegrino Bozzella' }] : [],
       insert: async (t,row)=>{ window.__insert.push({t,row}); return [{id:'task-1'}]; },
       update: async (t,f,v,opt)=>{ window.__patch.push({t,f,v,opt}); return null; },
+      rpc: async (nome,args)=>{ window.__rpc.push({nome,args}); return null; },
     },
   };
   const SCENARIO = ${JSON.stringify(scenario)};
@@ -149,6 +150,14 @@ let ko=0; const check=(n,c,x='')=>{console.log((c?'  OK  ':'  KO  ')+n+(c?'':'  
         ins?.t==='tasks' && ins.row.assigned_to==='u-pell' && ins.row.title.includes('rinnovo IFZA'),
         JSON.stringify(ins?.row?.title));
   check('la task elenca le voci consultate', String(ins?.row?.description).includes('Rinnovo licenza IFZA'));
+  /* Il filo fra la domanda e la task. Senza, chiudere la task lascia la
+     risposta di Pellegrino dentro la task e il cervello non impara
+     niente: la stessa domanda torna la settimana dopo. */
+  const rpc = (await page.evaluate(()=>window.__rpc))[0];
+  check('lega la domanda alla task', rpc?.nome==='brain_escalation_apri', JSON.stringify(rpc||null));
+  check('e li lega per id giusto',
+        rpc?.args?.p_query_id==='q-1' && rpc?.args?.p_task_id==='task-1',
+        JSON.stringify(rpc?.args||null));
   await browser.close();
 }
 

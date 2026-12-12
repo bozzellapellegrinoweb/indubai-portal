@@ -33,7 +33,7 @@
     admin:        null,   // null = all pages
     senior:       ['index','tasks','pipeline','clients','proposte','testamento','zoho-setup','zoho-vat','onboarding','statements',
                    'payments','reconciliation','expenses','bilanci','ferie','vat','corp-tax','affinitas',
-                   'vat-partner','pw','documents','search','news','notifiche','broadcast','bacheca'],
+                   'vat-partner','pw','documents','search','news','notifiche','broadcast','bacheca','chiedi','brain'],
     junior:       ['index','tasks','pipeline','clients','testamento','zoho-setup','zoho-vat','onboarding','statements','reconciliation','expenses','ferie','vat','corp-tax','affinitas','vat-partner','pw','documents','search','news','notifiche','reports','lead-analytics','chiedi'],
     mini_admin:   ['index','tasks','pipeline','clients','proposte','testamento','expenses','documents','search','news','notifiche','broadcast','bacheca','affinitas','vat-partner','pw','chiedi'],
     collaborator: ['index','tasks','pipeline','clients','testamento','expenses','documents','search','news','notifiche','broadcast','bacheca','affinitas','vat-partner','pw','chiedi'],
@@ -137,6 +137,12 @@
     // perche' nessuno debba ricordarsi di toglierla.
     { id: 'chiedi',     icon: 'help-circle',   label: 'Chiedi a Pellegrino', href: '/chiedi.html',
       novitaFinoAl: '2026-12-22' },
+    // Il retrobottega di "Chiedi a Pellegrino": da qui si legge e si
+    // corregge quello che il bot sa. Sta in una sezione normale, non nel
+    // blocco riservato agli admin, perche' deve restare concedibile dalla
+    // matrice: chi la puo' aprire lo decide puo_curare_brain() nel
+    // database, e le voci riservate le filtra brain-cura, non il menu.
+    { id: 'brain',      icon: '',              label: '↳ Memoria',      href: '/brain.html' },
     { id: 'tasks',      icon: 'check-square',  label: 'Task',           href: '/tasks.html' },
     { id: 'pipeline',   icon: 'columns',       label: 'Pipeline',       href: '/pipeline.html' },
     { id: 'notifiche',  icon: 'bell',          label: 'Notifiche',     href: '/notifiche.html' },

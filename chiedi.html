@@ -471,7 +471,7 @@ window.passaAPellegrino = async function () {
       ? '\n\nVoci che il bot ha consultato\n' + fontiUltima.map(f => '- ' + (f.titolo || '')).join('\n')
       : '\n\nIl bot non ha trovato nessuna voce.';
 
-    await sb.db.insert('tasks', {
+    const nate = await sb.db.insert('tasks', {
       title: 'Domanda dal bot — ' + ultimaDomanda.slice(0, 60),
       description: `${io?.full_name || 'Un collaboratore'} ha chiesto al bot\n\n${ultimaDomanda}${elenco}`,
       created_by: io?.id,
@@ -480,7 +480,17 @@ window.passaAPellegrino = async function () {
       priority: 'normal',
     });
 
-    if (idDomanda) {
+    /* Il filo fra la domanda e la task. Senza, quando Pellegrino chiude
+       la task la sua risposta resta li' e il cervello non impara niente:
+       la stessa domanda torna la settimana dopo. Con il filo, chiudere la
+       task fa nascere una bozza di voce, spenta, che lui approva dalla
+       pagina di revisione. */
+    const task = Array.isArray(nate) ? nate[0] : nate;
+    if (idDomanda && task?.id) {
+      await sb.db.rpc('brain_escalation_apri', { p_query_id: idDomanda, p_task_id: task.id })
+        .catch(() => sb.db.update('brain_queries', `id=eq.${idDomanda}`,
+                                  { escalation: true }, { returning: false }).catch(() => {}));
+    } else if (idDomanda) {
       await sb.db.update('brain_queries', `id=eq.${idDomanda}`, { escalation: true }, { returning: false }).catch(() => {});
     }
     ui.showToast('Passata a ' + (admin.full_name || 'Pellegrino'), 'success');

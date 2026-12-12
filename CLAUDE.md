@@ -29,6 +29,40 @@ ogni salvataggio**, in silenzio: è così che la Pipeline è sparita a junior,
 mini_admin e collaborator. Oggi il salvataggio conserva le pagine fuori
 catalogo, ma la rete di protezione non sostituisce il passaggio 3.
 
+### E poi un quarto, che non si vede
+
+I tre passaggi rendono la pagina **concedibile**, non **concessa**. Per i
+ruoli che hanno gia' una riga salvata in `role_permissions` la pagina nuova
+nasce invisibile, perche' `_getAllowed()` preferisce la riga salvata ai
+predefiniti:
+
+```
+if (_dynPerms && r in _dynPerms) return _dynPerms[r];
+if (r in ROLE_PAGES_DEFAULT)     return ROLE_PAGES_DEFAULT[r];
+```
+
+Quindi un `ROLE_PAGES_DEFAULT` nuovo non ha voce in capitolo per nessun
+ruolo gia' salvato. L'unico che vede la pagina e' l'admin, che non passa
+dall'elenco — ed e' anche l'unico che la prova, quindi sembra funzionare.
+
+E' successo a `chiedi`: pubblicata il 12 dicembre con i tre passaggi
+fatti, con tanto di etichetta lampeggiante «novita» nel menu, e per
+nessun dipendente esisteva. Se ne e' accorto solo un controllo dei dati,
+non l'uso.
+
+Dopo aver pubblicato una pagina nuova, quindi, una riga di SQL che
+**aggiunge soltanto**:
+
+```sql
+update role_permissions
+   set allowed_pages = allowed_pages || array['<id>']
+ where role in (<i ruoli dei predefiniti>)
+   and not ('<id>' = any(allowed_pages));
+```
+
+Mai togliere: una pagina assente perche' non esisteva e' un buco, ma una
+pagina tolta dall'admin e' una decisione, e dall'SQL non si distinguono.
+
 ### Come verificarlo
 
 ```
