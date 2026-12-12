@@ -6,6 +6,11 @@ on:
     paths:
       - 'supabase/functions/**'
       - 'supabase/config.toml'
+      # Anche se stessa: una modifica al deploy che non fa partire il
+      # deploy non si prova. E' costato due giri falliti — il primo
+      # tentativo di riparare questo file non ha fatto scattare niente,
+      # e la riparazione e' rimasta non provata per ore.
+      - '.github/workflows/deploy-supabase-functions.yaml'
   workflow_dispatch: {}
 
 jobs:
@@ -14,18 +19,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Non 'latest': quella parola fa risolvere la versione chiedendola
-      # all'API di GitHub senza autenticazione, e il 12 dicembre 2026 il
-      # deploy e' morto con "Failed to resolve latest Supabase CLI
-      # release: rate limit exceeded" — prima ancora di toccare una
-      # funzione. L'azione non accetta un token con cui autenticarsi, ma
-      # accetta un intervallo semver di npm, che si risolve dal registro
-      # npm e non passa da quell'API. In piu' una versione fissata rende
-      # ripetibile il deploy: con 'latest' la stessa commit si
-      # distribuiva con CLI diverse in giorni diversi.
+      # Il 12 dicembre 2026 il deploy e' morto installando la CLI:
+      #
+      #   Failed to resolve latest Supabase CLI release: rate limit exceeded
+      #
+      # 'latest' fa risolvere la versione chiedendola all'API di GitHub, e
+      # senza autenticazione quell'API ha un tetto per indirizzo IP che su
+      # un runner condiviso si raggiunge senza colpa di nessuno.
+      #
+      # Il token e' esattamente il rimedio che l'azione prevede: la sua
+      # documentazione dice "GitHub token used to resolve the latest
+      # Supabase CLI release without hitting unauthenticated API limits".
+      #
+      # Primo tentativo sbagliato, lasciato scritto perche' non si
+      # ripeta: avevo messo "version: ^3.6" avendo letto la
+      # documentazione del ramo main dell'azione, che accetta gli
+      # intervalli npm. Qui pero' si usa il tag @v1, che e' piu' vecchio
+      # e vuole una versione fissa — "Invalid Version: ^3.6", e il deploy
+      # e' fallito una seconda volta. Quando si legge la documentazione
+      # di un'azione, si legge quella del riferimento che si usa.
       - uses: supabase/setup-cli@v1
         with:
-          version: ^3.6
+          version: latest
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # --yes serve: dalla CLI di novembre 2026 il deploy di piu' di una
       # funzione chiede conferma, e su un runner senza terminale fallisce
