@@ -148,10 +148,16 @@ let ko=0; const check=(n,c,x='')=>{console.log((c?'  OK  ':'  KO  ')+n+(c?'':'  
 
   await page.click('#su');
   await page.waitForTimeout(200);
-  const patch = (await page.evaluate(()=>window.__patch))[0];
-  check('il pollice su scrive il voto',
-        patch?.t==='brain_queries' && patch.v.utile===true && patch.opt?.returning===false,
-        JSON.stringify(patch));
+  /* Il voto passa da brain_voto, non da un UPDATE: un UPDATE con un
+     filtro sull'id pretende anche il permesso di leggere quella colonna,
+     che il browser non ha e non deve avere. Dal vivo dava "Non sono
+     riuscito a registrare il voto". */
+  const voto = (await page.evaluate(()=>window.__rpc)).find(r=>r.nome==='brain_voto');
+  check('il pollice su passa dalla funzione', !!voto, JSON.stringify(await page.evaluate(()=>window.__rpc)));
+  check('e manda il voto giusto', voto?.args?.p_utile === true && voto?.args?.p_query_id === 'q-1',
+        JSON.stringify(voto?.args||null));
+  check('e non scrive la tabella a mano',
+        (await page.evaluate(()=>window.__patch)).every(p=>p.t !== 'brain_queries'));
 
   await page.click('#btn-passa');
   await page.waitForTimeout(400);
@@ -163,8 +169,8 @@ let ko=0; const check=(n,c,x='')=>{console.log((c?'  OK  ':'  KO  ')+n+(c?'':'  
   /* Il filo fra la domanda e la task. Senza, chiudere la task lascia la
      risposta di Pellegrino dentro la task e il cervello non impara
      niente: la stessa domanda torna la settimana dopo. */
-  const rpc = (await page.evaluate(()=>window.__rpc))[0];
-  check('lega la domanda alla task', rpc?.nome==='brain_escalation_apri', JSON.stringify(rpc||null));
+  const rpc = (await page.evaluate(()=>window.__rpc)).find(r=>r.nome==='brain_escalation_apri');
+  check('lega la domanda alla task', !!rpc, JSON.stringify(await page.evaluate(()=>window.__rpc)));
   check('e li lega per id giusto',
         rpc?.args?.p_query_id==='q-1' && rpc?.args?.p_task_id==='task-1',
         JSON.stringify(rpc?.args||null));

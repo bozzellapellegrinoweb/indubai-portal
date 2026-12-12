@@ -563,7 +563,11 @@ window.vota = async function (utile) {
   $('su').classList.toggle('scelto', utile);
   $('giu').classList.toggle('scelto', !utile);
   try {
-    await sb.db.update('brain_queries', `id=eq.${idDomanda}`, { utile }, { returning: false });
+    /* Non un UPDATE diretto: le tabelle brain_* non si toccano dal
+       browser, e per di piu' un UPDATE con un filtro sull'id pretende
+       anche il permesso di leggere quella colonna — che il browser non
+       ha. Era questo l'errore "Non sono riuscito a registrare il voto". */
+    await sb.db.rpc('brain_voto', { p_query_id: idDomanda, p_utile: utile });
   } catch (e) {
     ui.showToast('Non sono riuscito a registrare il voto', 'error');
   }
@@ -599,11 +603,11 @@ window.passaAPellegrino = async function () {
        pagina di revisione. */
     const task = Array.isArray(nate) ? nate[0] : nate;
     if (idDomanda && task?.id) {
+      /* Niente ripiego su un UPDATE diretto: fallirebbe per lo stesso
+         motivo del voto, e in silenzio. Se la funzione non va, la task
+         e' comunque creata — che e' la cosa che conta. */
       await sb.db.rpc('brain_escalation_apri', { p_query_id: idDomanda, p_task_id: task.id })
-        .catch(() => sb.db.update('brain_queries', `id=eq.${idDomanda}`,
-                                  { escalation: true }, { returning: false }).catch(() => {}));
-    } else if (idDomanda) {
-      await sb.db.update('brain_queries', `id=eq.${idDomanda}`, { escalation: true }, { returning: false }).catch(() => {});
+        .catch(() => {});
     }
     ui.showToast('Passata a ' + (admin.full_name || 'Pellegrino'), 'success');
     btn.textContent = 'Passata';
