@@ -3,11 +3,13 @@
 -- WORKER_RESOURCE_LIMIT. Non e' un errore da riprovare uguale: va cambiata
 -- la misura del boccone.
 --
--- Dieci per giro, un giro al minuto. Le 633 voci di partenza si riempiono da
--- sole in poco piu' di un'ora, senza che nessuno guardi, e da li' in avanti
--- il ritmo serve solo alle voci nuove o corrette. La funzione esce subito
--- quando non c'e' niente da fare, quindi un giro a vuoto costa una count.
-create or replace function public.brain_sveglia_embed(p_limite int default 10)
+-- La misura l'ho trovata provando, non leggendo: 50 muore, 10 muore, 5 chiude
+-- pulito ("fatte: 5, falliti: 0"), 3 pure. Quindi cinque per giro, un giro al
+-- minuto: le 633 voci di partenza si riempiono da sole in circa due ore,
+-- senza che nessuno guardi, e da li' in avanti il ritmo serve solo alle voci
+-- nuove o corrette. La funzione esce subito quando non c'e' niente da fare,
+-- quindi un giro a vuoto costa una count.
+create or replace function public.brain_sveglia_embed(p_limite int default 5)
  returns text language plpgsql security definer
  set search_path to 'public', 'extensions', 'vault'
 as $function$
@@ -50,4 +52,4 @@ begin
 exception when others then null;
 end $$;
 
-select cron.schedule('brain_embed', '* * * * *', 'select public.brain_sveglia_embed(10);');
+select cron.schedule('brain_embed', '* * * * *', 'select public.brain_sveglia_embed(5);');
