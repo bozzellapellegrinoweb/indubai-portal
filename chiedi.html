@@ -25,6 +25,40 @@
                   vertical-align:-2px; animation:cp-lampeggia 1s steps(2) infinite; }
     @keyframes cp-lampeggia { 50% { opacity:0 } }
 
+    /* Il cervello che pensa. Si vede solo nell'attesa, fra la domanda e la
+       prima parola: prima li' c'era un trattino che lampeggiava, che e' il
+       modo piu' muto di dire "sto lavorando". */
+    .cp-pensa { display:flex; align-items:center; gap:14px; padding:6px 0; }
+    .cp-pensa-testo { font-size:14px; color:var(--text-muted); }
+    .cp-cervello { width:58px; height:58px; flex-shrink:0; overflow:visible;
+                   animation:cp-respira 3.2s ease-in-out infinite; }
+    .cp-cervello .guscio { fill:none; stroke:var(--text-muted); stroke-width:2;
+                           stroke-linecap:round; stroke-linejoin:round; opacity:.55; }
+    .cp-cervello .solco  { fill:none; stroke:var(--text-muted); stroke-width:1.5;
+                           stroke-linecap:round; opacity:.3; }
+    /* Il segnale che corre dentro i solchi: un trattino corto su una linea
+       lunga, spostato nel tempo. Ogni solco parte sfasato, altrimenti
+       sembrano quattro lancette sincronizzate invece di un pensiero. */
+    .cp-cervello .scossa { fill:none; stroke:var(--accent); stroke-width:2.4;
+                           stroke-linecap:round; stroke-dasharray:13 120;
+                           animation:cp-scorre 2.1s linear infinite; }
+    .cp-cervello .s2 { animation-delay:.45s }
+    .cp-cervello .s3 { animation-delay:.9s }
+    .cp-cervello .s4 { animation-delay:1.35s }
+    .cp-cervello .sinapsi { fill:var(--accent); animation:cp-accende 2.1s ease-in-out infinite; }
+    .cp-cervello .n2 { animation-delay:.7s }
+    .cp-cervello .n3 { animation-delay:1.4s }
+
+    @keyframes cp-respira { 0%,100% { transform:scale(1) } 50% { transform:scale(1.045) } }
+    @keyframes cp-scorre  { from { stroke-dashoffset:133 } to { stroke-dashoffset:0 } }
+    @keyframes cp-accende { 0%,100% { opacity:.15 } 45% { opacity:.9 } }
+
+    /* Chi ha chiesto meno animazioni al sistema operativo non le riceve. */
+    @media (prefers-reduced-motion: reduce) {
+      .cp-cervello, .cp-cervello * { animation:none !important }
+      .cp-cervello .scossa { stroke-dasharray:none; opacity:.45 }
+    }
+
     .cp-azioni { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:16px; }
     .cp-pollice { background:transparent; border:1.5px solid var(--border); color:var(--text-muted);
                   border-radius:10px; padding:6px 12px; font-size:14px; cursor:pointer; font-family:inherit; }
@@ -128,6 +162,36 @@
 
 const INDIRIZZO = (window.ENV_SUPABASE_URL || '') + '/functions/v1/pellegrino-bot';
 
+// Due emisferi di bozzoli, la fessura in mezzo, i solchi dentro. Gli stessi
+// tracciati dei solchi fanno da binario al segnale: una linea sola disegnata
+// due volte, una spenta e una che corre.
+const SOLCHI = [
+  'M26 14c-3 1-4 4-2 6s-1 5-3 5',
+  'M24 27c-4 0-6 3-4 6s0 5 2 6',
+  'M27 42c-3 1-5 3-4 6',
+  'M38 14c3 1 4 4 2 6s1 5 3 5',
+  'M40 27c4 0 6 3 4 6s0 5-2 6',
+  'M37 42c3 1 5 3 4 6',
+];
+
+const CERVELLO = `
+<svg class="cp-cervello" viewBox="0 0 64 64" aria-hidden="true">
+  <path class="guscio" d="M32 8c-3-3-7-3-9 1-6-2-11 3-10 7-5 2-7 8-3 12-4 4-1 10 4 11 1 5 6 8 11 6 2 3 5 4 7 3"/>
+  <path class="guscio" d="M32 8c3-3 7-3 9 1 6-2 11 3 10 7 5 2 7 8 3 12 4 4 1 10-4 11-1 5-6 8-11 6-2 3-5 4-7 3"/>
+  <path class="guscio" d="M32 8v40"/>
+  ${SOLCHI.map(d => `<path class="solco" d="${d}"/>`).join('')}
+  ${SOLCHI.map((d, i) => `<path class="scossa s${(i % 4) + 1}" d="${d}"/>`).join('')}
+  <circle class="sinapsi"    cx="21" cy="25" r="2.1"/>
+  <circle class="sinapsi n2" cx="44" cy="33" r="2.1"/>
+  <circle class="sinapsi n3" cx="23" cy="48" r="2.1"/>
+</svg>`;
+
+const ATTESE = [
+  'Sto cercando nel cervello',
+  'Guardo cosa mi ricordo',
+  'Un attimo che metto insieme',
+];
+
 const ESEMPI = [
   'Quanto tempo serve per rinnovare una licenza IFZA',
   'Quando scade il Corporate Tax per una societa aperta a marzo',
@@ -198,7 +262,9 @@ async function chiedi() {
   $('fonti').classList.remove('aperte');
   $('fonti-titolo').style.display = 'none';
   $('risposta').className = 'cp-risposta';
-  $('risposta').innerHTML = '<span class="cp-cursore"></span>';
+  $('risposta').innerHTML =
+    `<div class="cp-pensa">${CERVELLO}<span class="cp-pensa-testo">` +
+    ATTESE[Math.floor(Math.random() * ATTESE.length)] + '</span></div>';
   $('su').classList.remove('scelto');
   $('giu').classList.remove('scelto');
 
