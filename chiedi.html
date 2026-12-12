@@ -77,6 +77,14 @@
                   border-radius:10px; padding:6px 12px; font-size:14px; cursor:pointer; font-family:inherit; }
     .cp-pollice:hover  { border-color:var(--primary); color:var(--text); }
     .cp-pollice.scelto { border-color:var(--primary); color:var(--primary); font-weight:700; }
+    /* Mentre legge il tasto dice "Ferma" e si accende: senza, chi ha il
+       volume a zero non capisce se sta parlando o se non e' partito. */
+    .cp-voce.parla { border-color:var(--accent); color:var(--primary); font-weight:700; }
+    .cp-voce.parla::before { content:''; display:inline-block; width:7px; height:7px;
+                             border-radius:50%; background:var(--accent); margin-right:7px;
+                             vertical-align:1px; animation:cp-voce-batte 1.1s ease-in-out infinite; }
+    @keyframes cp-voce-batte { 0%,100% { opacity:1 } 50% { opacity:.25 } }
+    @media (prefers-reduced-motion: reduce) { .cp-voce.parla::before { animation:none } }
 
     .cp-fonti-titolo { margin-top:20px; font-size:12px; font-weight:800; letter-spacing:.06em;
                        text-transform:uppercase; color:var(--text-muted); cursor:pointer;
@@ -140,6 +148,8 @@
           <div id="avviso"></div>
 
           <div class="cp-azioni" id="azioni" style="display:none">
+            <button class="cp-pollice cp-voce" id="btn-voce" onclick="leggi()"
+                    aria-pressed="false">Ascolta</button>
             <button class="cp-pollice" id="su"  onclick="vota(true)">Mi è servita</button>
             <button class="cp-pollice" id="giu" onclick="vota(false)">Non mi è servita</button>
             <button class="btn btn-ghost btn-sm" id="btn-passa" onclick="passaAPellegrino()"
@@ -268,6 +278,7 @@ async function chiedi() {
   const domanda = $('domanda').value.trim();
   if (domanda.length < 3) { $('domanda').focus(); return; }
 
+  if (voce.disponibile()) voce.ferma();
   inCorso = true;
   idDomanda = null;
   ultimaDomanda = domanda;
@@ -356,6 +367,87 @@ async function chiedi() {
   }
 }
 
+/* La voce e' quella del telefono, non un servizio a pagamento: una
+   risposta lunga duemila caratteri letta a ogni domanda brucerebbe
+   credito per un servizio interno, e la voce italiana di iPhone e Mac e'
+   buona. Chi non ce l'ha non vede il tasto. */
+const voce = {
+  pezzi: [], indice: 0, attivo: false,
+
+  disponibile() {
+    return typeof window.speechSynthesis !== 'undefined'
+        && typeof window.SpeechSynthesisUtterance !== 'undefined';
+  },
+
+  /* Le voci arrivano quando vogliono: su Chrome la prima chiamata torna
+     vuota e l'elenco si riempie dopo. */
+  italiana() {
+    const tutte = window.speechSynthesis.getVoices() || [];
+    if (!tutte.length) return undefined;
+    const it = tutte.filter(v => (v.lang || '').toLowerCase().startsWith('it'));
+    if (!it.length) return undefined;
+    return it.find(v => v.localService) || it[0];
+  },
+
+  /* Un solo pezzo lungo si spegne da solo dopo una quindicina di secondi
+     su Chrome. Si taglia alle frasi, e le frasi lunghe alle virgole. */
+  taglia(testo) {
+    const frasi = String(testo).replace(/\s+/g, ' ').trim()
+      .split(/(?<=[.!?:;])\s+/).filter(Boolean);
+    const fuori = [];
+    for (const frase of frasi) {
+      if (frase.length <= 170) { fuori.push(frase); continue; }
+      let corrente = '';
+      for (const pezzo of frase.split(/(?<=,)\s+/)) {
+        if ((corrente + ' ' + pezzo).trim().length > 170 && corrente) {
+          fuori.push(corrente.trim()); corrente = pezzo;
+        } else { corrente = (corrente + ' ' + pezzo).trim(); }
+      }
+      if (corrente) fuori.push(corrente.trim());
+    }
+    return fuori;
+  },
+
+  ferma() {
+    this.attivo = false; this.pezzi = []; this.indice = 0;
+    try { window.speechSynthesis.cancel(); } catch (e) {}
+    const t = $('btn-voce');
+    if (t) { t.textContent = 'Ascolta'; t.classList.remove('parla'); t.setAttribute('aria-pressed', 'false'); }
+  },
+
+  parte(testo) {
+    const pezzi = this.taglia(testo);
+    if (!pezzi.length) return;
+    const scelta = this.italiana();
+    this.pezzi = pezzi; this.indice = 0; this.attivo = true;
+    const t = $('btn-voce');
+    t.textContent = 'Ferma'; t.classList.add('parla'); t.setAttribute('aria-pressed', 'true');
+    const dire = () => {
+      if (!this.attivo || this.indice >= this.pezzi.length) { this.ferma(); return; }
+      const u = new SpeechSynthesisUtterance(this.pezzi[this.indice]);
+      u.lang = (scelta && scelta.lang) || 'it-IT';
+      if (scelta) u.voice = scelta;
+      u.rate = 1; u.pitch = 1;
+      u.onend = () => { this.indice += 1; dire(); };
+      u.onerror = () => this.ferma();
+      window.speechSynthesis.speak(u);
+    };
+    dire();
+  },
+};
+
+window.leggi = function () {
+  if (voce.attivo) { voce.ferma(); return; }
+  const testo = ($('risposta').textContent || '').trim();
+  if (!testo) return;
+  if (!voce.italiana() && !(window.speechSynthesis.getVoices() || []).length) {
+    $('avviso').innerHTML =
+      '<div class="cp-avviso">Questo apparecchio non ha voci installate, quindi non posso leggere.</div>';
+    return;
+  }
+  voce.parte(testo);
+};
+
 window.vota = async function (utile) {
   if (!idDomanda) return;
   $('su').classList.toggle('scelto', utile);
@@ -409,6 +501,23 @@ $('domanda').addEventListener('input', (e) => {
   e.target.style.height = 'auto';
   e.target.style.height = Math.min(e.target.scrollHeight, 200) + 'px';
 });
+
+/* Chi non ha la sintesi vocale non vede un tasto che non fa niente: si
+   toglie dalla pagina, non si nasconde col foglio di stile. */
+if (!voce.disponibile()) {
+  const t = $('btn-voce');
+  if (t && t.parentNode) t.parentNode.removeChild(t);
+} else {
+  /* Su Chrome il primo getVoices() torna vuoto: l'elenco arriva dopo. */
+  try { window.speechSynthesis.getVoices(); } catch (e) {}
+  if ('onvoiceschanged' in window.speechSynthesis) {
+    window.speechSynthesis.onvoiceschanged = () => { try { window.speechSynthesis.getVoices(); } catch (e) {} };
+  }
+  /* Uscendo dalla pagina la voce resta accesa e continua a parlare da
+     sola in un'altra schermata. */
+  window.addEventListener('pagehide', () => voce.ferma());
+  window.addEventListener('beforeunload', () => voce.ferma());
+}
 
 mostraEsempi();
 </script>
