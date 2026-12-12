@@ -130,8 +130,14 @@ function vociComeTesto(voci: Record<string, unknown>[]): string {
       v.argomento ? `argomento ${v.argomento}` : "",
       v.cliente_nome ? `cliente ${v.cliente_nome}` : "",
       `fonte ${v.fonte ?? ""}${v.fonte_data ? ` del ${v.fonte_data}` : ""}`,
-      v.affidabilita === "da_verificare" ? "stato non ancora verificata" : "",
-      v.rischio_alto ? "attenzione contiene una soglia o una cifra fiscale" : "",
+      // Le voci sono tutte "da_verificare": sono settecento appunti
+      // distillati, nessuno ancora riletto da Pellegrino. Dirlo a ogni
+      // voce faceva premettere un dubbio a ogni risposta, che e' il modo
+      // piu' sicuro di non farlo piu' notare quando conta. Lo diciamo
+      // solo sulle voci segnate, che sono le soglie e le cifre fiscali.
+      v.rischio_alto
+        ? "attenzione contiene una soglia o una cifra fiscale non ancora verificata"
+        : "",
       "",
       String(v.risposta ?? ""),
     ].filter(Boolean).join("\n")

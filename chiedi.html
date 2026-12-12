@@ -99,7 +99,6 @@
     .cp-tag { font-size:10px; font-weight:800; padding:2px 6px; border-radius:5px; margin-left:6px;
               vertical-align:1px; white-space:nowrap; display:inline-block; }
     .cp-rischio { background:#422006; color:#fcd34d; }
-    .cp-daver   { background:#1e293b; color:#94a3b8; }
     .cp-cliente { background:#312e81; color:#c7d2fe; }
 
     .cp-avviso { margin-top:14px; padding:11px 13px; border-radius:11px; font-size:13.5px;
@@ -258,7 +257,6 @@ function disegnaFonti(fonti) {
     <div class="cp-fonte">
       <div class="cp-fonte-tit">${ui.escapeHtml(f.titolo || '')}
         ${f.rischio_alto ? '<span class="cp-tag cp-rischio">DA CONFERMARE</span>' : ''}
-        ${f.affidabilita === 'da_verificare' && !f.rischio_alto ? '<span class="cp-tag cp-daver">NON VERIFICATA</span>' : ''}
         ${f.cliente_nome ? `<span class="cp-tag cp-cliente">${ui.escapeHtml(f.cliente_nome)}</span>` : ''}
       </div>
       <div class="cp-fonte-sot">${ui.escapeHtml(f.fonte || '')}${f.fonte_data ? ' · ' + ui.formatDate(f.fonte_data) : ''}</div>
