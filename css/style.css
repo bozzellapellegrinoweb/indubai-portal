@@ -160,6 +160,34 @@ body {
   min-width: 18px;
   text-align: center;
 }
+/* Etichetta "novita" sulle voci di menu appena uscite. Lampeggia piano:
+   un lampeggio veloce si legge come un errore, non come una novita'. Si
+   spegne da sola alla data scritta nella voce (vedi allNavItems in
+   js/app.js), perche' una scritta che resta per sempre smette di dire
+   "nuovo" e diventa arredamento. */
+.nav-novita {
+  margin-left: auto;
+  background: var(--accent);
+  color: var(--primary);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 10px;
+  animation: nav-novita-pulsa 2.2s ease-in-out infinite;
+}
+.nav-novita + .nav-badge { margin-left: 6px; }
+
+@keyframes nav-novita-pulsa {
+  0%, 100% { opacity: 1;   box-shadow: 0 0 0 0 rgba(71, 238, 116, .55); }
+  50%      { opacity: .78; box-shadow: 0 0 0 5px rgba(71, 238, 116, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-novita { animation: none; }
+}
+
 .nav-badge.warn { background: var(--warning); }
 .nav-badge.info { background: var(--info); }
 
@@ -1055,6 +1083,11 @@ html, body {
 .ios-admin-sheet-link.active-page { color: #47ee74; }
 .ios-admin-sheet-link .si-icon { font-size: 18px; width: 28px; text-align: center; }
 .ios-admin-sheet-link .si-chevron { margin-left: auto; color: rgba(255,255,255,0.2); font-size: 13px; }
+/* Nel menu del telefono l'etichetta prende lo spazio libero e la freccetta
+   le sta accanto: con due "margin-left:auto" si spartivano il vuoto e
+   l'etichetta finiva in mezzo alla riga. */
+.ios-admin-sheet-link .nav-novita { margin-left: auto; }
+.ios-admin-sheet-link .nav-novita + .si-chevron { margin-left: 8px; }
 .ios-admin-sheet-logout {
   margin: 16px 16px 4px;
   padding: 14px;

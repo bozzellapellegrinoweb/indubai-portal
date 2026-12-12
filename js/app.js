@@ -116,6 +116,14 @@
     film: '<rect x="2" y="3" width="20" height="18" rx="2"/><line x1="7" y1="3" x2="7" y2="21"/><line x1="17" y1="3" x2="17" y2="21"/><line x1="2" y1="9" x2="7" y2="9"/><line x1="2" y1="15" x2="7" y2="15"/><line x1="17" y1="9" x2="22" y2="9"/><line x1="17" y1="15" x2="22" y2="15"/>',
     cpu: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>',
   };
+  // L'etichetta "novita" vive in un posto solo: la usano sia il menu laterale
+  // sia il menu a scomparsa del telefono, che e' dove la vedono quasi tutti.
+  function etichettaNovita(item) {
+    if (!item.novitaFinoAl) return '';
+    if (new Date() >= new Date(item.novitaFinoAl + 'T23:59:59')) return '';
+    return '<span class="nav-novita">novit\u00e0</span>';
+  }
+
   function navIcon(key) {
     if (!key || !ICON_PATHS[key]) return '';
     return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[key]}</svg>`;
@@ -123,13 +131,18 @@
 
   const allNavItems = [
     { id: 'index',      icon: 'grid',          label: 'Dashboard',     href: '/index.html',      section: 'OVERVIEW' },
+    // L'etichetta "novita" si spegne da sola il 22 dicembre 2026, dieci
+    // giorni dopo il rilascio. Una scritta lampeggiante che resta per sempre
+    // smette di significare "nuovo" e diventa arredamento: la data e' qui
+    // perche' nessuno debba ricordarsi di toglierla.
+    { id: 'chiedi',     icon: 'help-circle',   label: 'Chiedi a Pellegrino', href: '/chiedi.html',
+      novitaFinoAl: '2026-12-22' },
     { id: 'tasks',      icon: 'check-square',  label: 'Task',           href: '/tasks.html' },
     { id: 'pipeline',   icon: 'columns',       label: 'Pipeline',       href: '/pipeline.html' },
     { id: 'notifiche',  icon: 'bell',          label: 'Notifiche',     href: '/notifiche.html' },
     { id: 'broadcast', icon: 'megaphone',      label: 'Broadcast',     href: '/broadcast.html' },
     { id: 'bacheca',   icon: '',   label: '↳ Bacheca',      href: '/bacheca.html' },
     { id: 'link-utili', icon: 'link',          label: 'Link Utili',     href: '/link-utili.html' },
-    { id: 'chiedi',     icon: 'help-circle',   label: 'Chiedi a Pellegrino', href: '/chiedi.html' },
     { id: 'clients',    icon: 'users',         label: 'Clienti',        href: '/clients.html',    section: 'GESTIONE' },
     { id: 'assegnazioni', icon: '', label: '↳ Assegnazione Clienti', href: '/assegnazioni.html' },
     { id: 'zoho-setup', icon: '',   label: '↳ Setup Zoho',     href: '/zoho-setup.html' },
@@ -211,6 +224,7 @@
     return `<a href="${item.href}" class="nav-item ${active}" style="${subStyle}"${extAttrs}>
       ${item.icon ? `<span class="nav-icon">${navIcon(item.icon)}</span>` : ''}
       ${item.label}
+      ${etichettaNovita(item)}
       <span class="nav-badge ${item.id||''}" style="display:none">0</span>
     </a>`;
   }
@@ -494,6 +508,13 @@
     'finance': 'Cashflow Gruppo',
     'link-utili': 'Link Utili',
     'testamento': 'Testamenti',
+    // Senza etichetta la barra del telefono scrive "InDubai" al posto del
+    // nome della pagina, e chi arriva da una notifica non sa dove si trova.
+    'chiedi': 'Chiedi a Pellegrino', 'pipeline': 'Pipeline',
+    'assegnazioni': 'Assegnazione Clienti', 'bilanci': 'Bilanci',
+    'ferie': 'Ferie & Permessi', 'regia': 'Regia Social',
+    'ambassadors': 'Ambassador', 'notifiche-admin': 'Notifiche',
+    'mcp': 'MCP per Claude',
   };
   const pageLabel = PAGE_LABELS[currentPage] || 'InDubai';
 
@@ -525,6 +546,7 @@
       <a href="${item.href}" class="ios-admin-sheet-link${isActive}">
         <span class="si-icon">${navIcon(item.icon)}</span>
         ${item.label}
+        ${etichettaNovita(item)}
         <span class="si-chevron">›</span>
       </a>`;
   }).join('');

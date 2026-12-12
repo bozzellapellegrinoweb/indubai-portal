@@ -28,32 +28,45 @@
     /* Il cervello che pensa. Si vede solo nell'attesa, fra la domanda e la
        prima parola: prima li' c'era un trattino che lampeggiava, che e' il
        modo piu' muto di dire "sto lavorando". */
-    .cp-pensa { display:flex; align-items:center; gap:14px; padding:6px 0; }
-    .cp-pensa-testo { font-size:14px; color:var(--text-muted); }
-    .cp-cervello { width:58px; height:58px; flex-shrink:0; overflow:visible;
+    /* L'attesa e' l'unica cosa in pagina mentre dura: in fondo a una riga,
+       a 58px, il cervello era un bottone grigio in un foglio vuoto. Sta in
+       mezzo, grande, e il resto della pagina lo lascia stare. */
+    .cp-pensa { display:flex; flex-direction:column; align-items:center; gap:16px;
+                padding:44px 0 36px; }
+    .cp-pensa-testo { font-size:15px; color:var(--text-muted); text-align:center; }
+    .cp-cervello { width:104px; height:104px; flex-shrink:0; overflow:visible;
                    animation:cp-respira 3.2s ease-in-out infinite; }
     .cp-cervello .guscio { fill:none; stroke:var(--text-muted); stroke-width:2;
-                           stroke-linecap:round; stroke-linejoin:round; opacity:.55; }
+                           stroke-linecap:round; stroke-linejoin:round; opacity:.7; }
     .cp-cervello .solco  { fill:none; stroke:var(--text-muted); stroke-width:1.5;
-                           stroke-linecap:round; opacity:.3; }
+                           stroke-linecap:round; opacity:.38; }
     /* Il segnale che corre dentro i solchi: un trattino corto su una linea
        lunga, spostato nel tempo. Ogni solco parte sfasato, altrimenti
        sembrano quattro lancette sincronizzate invece di un pensiero. */
-    .cp-cervello .scossa { fill:none; stroke:var(--accent); stroke-width:2.4;
-                           stroke-linecap:round; stroke-dasharray:13 120;
+    .cp-cervello .scossa { fill:none; stroke:var(--accent); stroke-width:2;
+                           stroke-linecap:round; stroke-dasharray:16 100;
                            animation:cp-scorre 2.1s linear infinite; }
-    .cp-cervello .s2 { animation-delay:.45s }
-    .cp-cervello .s3 { animation-delay:.9s }
-    .cp-cervello .s4 { animation-delay:1.35s }
+    .cp-cervello .s2 { animation-delay:.26s }
+    .cp-cervello .s3 { animation-delay:.52s }
+    .cp-cervello .s4 { animation-delay:.78s }
+    .cp-cervello .s5 { animation-delay:1.05s }
+    .cp-cervello .s6 { animation-delay:1.31s }
+    .cp-cervello .s7 { animation-delay:1.57s }
+    .cp-cervello .s8 { animation-delay:1.83s }
     .cp-cervello .sinapsi { fill:var(--accent); animation:cp-accende 2.1s ease-in-out infinite; }
     .cp-cervello .n2 { animation-delay:.7s }
     .cp-cervello .n3 { animation-delay:1.4s }
 
     @keyframes cp-respira { 0%,100% { transform:scale(1) } 50% { transform:scale(1.045) } }
-    @keyframes cp-scorre  { from { stroke-dashoffset:133 } to { stroke-dashoffset:0 } }
+    @keyframes cp-scorre  { from { stroke-dashoffset:16 } to { stroke-dashoffset:-100 } }
     @keyframes cp-accende { 0%,100% { opacity:.15 } 45% { opacity:.9 } }
 
     /* Chi ha chiesto meno animazioni al sistema operativo non le riceve. */
+    @media (max-width: 640px) {
+      .cp-pensa { padding:32px 0 26px; }
+      .cp-cervello { width:88px; height:88px; }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .cp-cervello, .cp-cervello * { animation:none !important }
       .cp-cervello .scossa { stroke-dasharray:none; opacity:.45 }
@@ -165,13 +178,18 @@ const INDIRIZZO = (window.ENV_SUPABASE_URL || '') + '/functions/v1/pellegrino-bo
 // Due emisferi di bozzoli, la fessura in mezzo, i solchi dentro. Gli stessi
 // tracciati dei solchi fanno da binario al segnale: una linea sola disegnata
 // due volte, una spenta e una che corre.
+// I solchi coprono tutto l'emisfero, non solo la striscia vicino alla
+// linea di mezzo: stavano tutti fra x=20 e x=27 e meta' cervello era
+// liscia. Quelli di destra sono gli stessi ribaltati (x -> 64-x).
 const SOLCHI = [
-  'M26 14c-3 1-4 4-2 6s-1 5-3 5',
-  'M24 27c-4 0-6 3-4 6s0 5 2 6',
-  'M27 42c-3 1-5 3-4 6',
-  'M38 14c3 1 4 4 2 6s1 5 3 5',
-  'M40 27c4 0 6 3 4 6s0 5-2 6',
-  'M37 42c3 1 5 3 4 6',
+  'M19 14c-1 3 2 5 5 4s5 1 5 4',
+  'M13 24c3-1 5 1 4 4s1 4 4 4',
+  'M29 27c-3 1-4 4-2 6s0 4-3 5',
+  'M16 36c1 3 4 4 7 3s4 1 4 3',
+  'M45 14c1 3-2 5-5 4s-5 1-5 4',
+  'M51 24c-3-1-5 1-4 4s-1 4-4 4',
+  'M35 27c3 1 4 4 2 6s0 4 3 5',
+  'M48 36c-1 3-4 4-7 3s-4 1-4 3',
 ];
 
 const CERVELLO = `
@@ -180,10 +198,10 @@ const CERVELLO = `
   <path class="guscio" d="M32 8c3-3 7-3 9 1 6-2 11 3 10 7 5 2 7 8 3 12 4 4 1 10-4 11-1 5-6 8-11 6-2 3-5 4-7 3"/>
   <path class="guscio" d="M32 8v40"/>
   ${SOLCHI.map(d => `<path class="solco" d="${d}"/>`).join('')}
-  ${SOLCHI.map((d, i) => `<path class="scossa s${(i % 4) + 1}" d="${d}"/>`).join('')}
-  <circle class="sinapsi"    cx="21" cy="25" r="2.1"/>
-  <circle class="sinapsi n2" cx="44" cy="33" r="2.1"/>
-  <circle class="sinapsi n3" cx="23" cy="48" r="2.1"/>
+  ${SOLCHI.map((d, i) => `<path class="scossa s${(i % 8) + 1}" pathLength="100" d="${d}"/>`).join('')}
+  <circle class="sinapsi"    cx="24" cy="18" r="1.9"/>
+  <circle class="sinapsi n2" cx="44" cy="31" r="1.9"/>
+  <circle class="sinapsi n3" cx="23" cy="39" r="1.9"/>
 </svg>`;
 
 const ATTESE = [
