@@ -27,12 +27,17 @@
  */
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js';
 
-// Su fondo scuro il verde e' luce, non inchiostro. A riposo i fili sono
-// appena accennati; quando passa una scarica diventano accesi, e la
-// somma additiva li fa sbordare come un bagliore vero.
-const VERDE = new THREE.Color('#47ee74');
-const SPENTO = new THREE.Color('#223029');
-const FONDO = 0x0e1114;
+// Sul colore della pagina, non su un riquadro nero: un rettangolo scuro
+// in mezzo a una pagina chiara e' una toppa, si vede che e' incollato.
+//
+// Cambia tutto il resto di conseguenza. Il verde acceso serviva a
+// brillare sul nero; qui brucerebbe. I fili a riposo sono un grigio
+// caldo appena percettibile, le scariche un verde pieno che si stacca
+// senza gridare, e la somma additiva lascia il posto alla trasparenza
+// normale, perche' sommare luce su un fondo chiaro sbianca e basta.
+const VERDE = new THREE.Color('#15a44f');
+const SPENTO = new THREE.Color('#bfbdb4');
+const FONDO = 0xf6f5f1;
 
 /** Un numero pseudo-casuale ripetibile: la stessa sagoma a ogni visita. */
 function dado(seme) {
@@ -169,9 +174,8 @@ export function accendiCervello(tela, opzioni = {}) {
   punti.forEach((p, i) => { posP[i * 3] = p.x; posP[i * 3 + 1] = p.y; posP[i * 3 + 2] = p.z; });
   gp.setAttribute('position', new THREE.BufferAttribute(posP, 3));
   const nuvola = new THREE.Points(gp, new THREE.PointsMaterial({
-    color: new THREE.Color('#8fe8ab'), size: 0.019, transparent: true, opacity: 0.5,
+    color: new THREE.Color('#5b6b60'), size: 0.018, transparent: true, opacity: 0.55,
     sizeAttenuation: true, depthWrite: false, fog: true,
-    blending: THREE.AdditiveBlending,
   }));
 
   // ── I collegamenti, con il colore per vertice ──────────────────────
@@ -187,8 +191,7 @@ export function accendiCervello(tela, opzioni = {}) {
   gl.setAttribute('position', new THREE.BufferAttribute(posL, 3));
   gl.setAttribute('color', new THREE.BufferAttribute(colL, 3));
   const fili = new THREE.LineSegments(gl, new THREE.LineBasicMaterial({
-    vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, fog: true,
-    blending: THREE.AdditiveBlending,
+    vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, fog: true,
   }));
 
   const gruppo = new THREE.Group();
@@ -240,8 +243,8 @@ export function accendiCervello(tela, opzioni = {}) {
     }
     gl.attributes.color.needsUpdate = true;
 
-    fili.material.opacity = stato === 'pensa' ? 0.95 : 0.68;
-    nuvola.material.opacity = stato === 'pensa' ? 0.75 : 0.5;
+    fili.material.opacity = stato === 'pensa' ? 0.95 : 0.75;
+    nuvola.material.opacity = stato === 'pensa' ? 0.7 : 0.5;
   }
 
   function misura() {

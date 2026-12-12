@@ -72,18 +72,15 @@
       .cp-cervello .scossa { stroke-dasharray:none; opacity:.45 }
     }
 
-    /* Il pannello scuro non e' decorazione: e' quello che fa diventare
-       luce il verde. Sul crema della pagina gli stessi fili sono
-       inchiostro, e il cervello sembra un disegno tecnico. */
+    /* Niente riquadro: il cervello sta sul colore della pagina. Un
+       rettangolo nero in mezzo a una pagina chiara si vede che e'
+       incollato, e sembra un buco invece di un oggetto. */
     .cp-scena { display:flex; flex-direction:column; align-items:center; gap:4px;
-                padding:18px 0 8px; }
-    .cp-scena-pannello { position:relative; border-radius:20px; overflow:hidden;
-                         background:
-                           radial-gradient(120% 90% at 50% 20%, #182024 0%, #0e1114 62%, #0b0d10 100%);
-                         box-shadow:0 10px 34px rgba(0,0,0,.22); }
+                padding:14px 0 8px; }
+    .cp-scena-pannello { position:relative; }
     .cp-scena canvas { width:320px; height:300px; display:block; }
-    .cp-scena-testo { font-size:14.5px; color:#9fb3a7; text-align:center; min-height:20px;
-                      position:absolute; left:0; right:0; bottom:14px; }
+    .cp-scena-testo { font-size:14.5px; color:var(--text-muted); text-align:center;
+                      min-height:20px; position:absolute; left:0; right:0; bottom:6px; }
     .cp-scena.spenta { display:none; }
     @media (max-width: 640px) { .cp-scena canvas { width:100%; max-width:330px; height:240px; } }
 
@@ -425,7 +422,7 @@ async function chiedi() {
    buona. Chi non ce l'ha non vede il tasto. */
 const voce = {
   pezzi: [], indice: 0, attivo: false,
-  partita: false, riprovato: false, vigile: null,
+  partita: false, riprovato: false, vigile: null, avvisato: false,
 
   disponibile() {
     return typeof window.speechSynthesis !== 'undefined'
@@ -492,7 +489,7 @@ const voce = {
       u.lang = (scelta && scelta.lang) || 'it-IT';
       if (scelta) u.voice = scelta;
       u.rate = 1; u.pitch = 1;
-      u.onstart = () => { this.partita = true; };
+      u.onstart = () => { this.partita = true; this.avvisaAppHome(); };
       u.onend = () => { this.indice += 1; dire(imponiVoce); };
       u.onerror = () => { if (this.attivo) this.nonParte(); };
       window.speechSynthesis.speak(u);
@@ -517,12 +514,35 @@ const voce = {
     }, 1500);
   },
 
+  /* iOS dice che sta parlando e non esce niente: succede nell'app
+     aggiunta alla Home, dove la sintesi vocale parte, manda onstart e
+     resta muta. Dal codice non si distingue da una voce che funziona —
+     il browser mente — quindi l'unica cosa onesta e' dirlo a chi preme,
+     una volta sola, invece di lasciarlo davanti a un tasto che sembra
+     acceso e non fa niente. */
+  inAppHome() {
+    return window.navigator && window.navigator.standalone === true;
+  },
+
+  avvisaAppHome() {
+    if (this.avvisato || !this.inAppHome()) return;
+    this.avvisato = true;
+    $('avviso').innerHTML =
+      '<div class="cp-avviso">Se non senti nulla: in questa app aggiunta ' +
+      'alla Home iOS la voce del sistema spesso non esce, anche quando il ' +
+      'portale crede di parlare. Apri portal.indubai.it in Safari e ' +
+      'riprova — li\' funziona.</div>';
+  },
+
   nonParte() {
     this.ferma();
-    $('avviso').innerHTML =
-      '<div class="cp-avviso">Non esce audio. Su iPhone e iPad controlla ' +
-      'l\'interruttore del silenzioso sul fianco e il volume: la voce del ' +
-      'sistema passa di li\'.</div>';
+    $('avviso').innerHTML = this.inAppHome()
+      ? '<div class="cp-avviso">La voce non parte. In questa app aggiunta ' +
+        'alla Home iOS la sintesi vocale spesso non funziona: apri ' +
+        'portal.indubai.it in Safari e riprova.</div>'
+      : '<div class="cp-avviso">Non esce audio. Controlla il volume e, su ' +
+        'iPhone, l\'interruttore del silenzioso sul fianco: la voce del ' +
+        'sistema passa di li\'.</div>';
   },
 };
 

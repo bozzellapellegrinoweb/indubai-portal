@@ -271,7 +271,12 @@ Deno.serve(async (req) => {
       // In un oggetto e non in una variabile: assegnata dentro la chiusura,
       // TypeScript la restringerebbe a null e i controlli dopo il ciclo
       // sembrerebbero sempre falsi.
-      const stato: { interrotto: string | null } = { interrotto: null };
+      const stato: {
+        interrotto: string | null;
+        finito: boolean;
+        motivo: string | null;
+        erroreFlusso: string | null;
+      } = { interrotto: null, finito: false, motivo: null, erroreFlusso: null };
 
       // Si trattiene sempre una coda: un IBAN spezzato fra due pezzi del
       // flusso non si riconosce guardando un pezzo per volta.
@@ -319,6 +324,13 @@ Deno.serve(async (req) => {
         const dec = new TextDecoder();
         let resto = "";
 
+        // Il flusso di Claude manda cinque tipi di evento. Prima se ne
+        // leggeva uno solo e gli altri quattro finivano nel cestino,
+        // compresi quelli che dicono come e' andata a finire. Cosi' un
+        // flusso interrotto diventava una risposta corta servita come se
+        // fosse intera — "serve il NOC e i temp", e li' finiva. Una
+        // risposta tagliata e' peggio di un errore: puo' perdere proprio
+        // la riga che diceva "ma questo confermalo".
         const usaRiga = (riga: string) => {
           if (!riga.startsWith("data: ")) return;
           try {
@@ -326,6 +338,12 @@ Deno.serve(async (req) => {
             if (ev.type === "content_block_delta" && ev.delta?.text) {
               inSospeso += ev.delta.text;
               spingi(false);
+            } else if (ev.type === "message_delta" && ev.delta?.stop_reason) {
+              stato.motivo = String(ev.delta.stop_reason);
+            } else if (ev.type === "message_stop") {
+              stato.finito = true;
+            } else if (ev.type === "error") {
+              stato.erroreFlusso = String(ev.error?.type ?? "errore nel flusso");
             }
           } catch { /* righe di servizio del flusso */ }
         };
@@ -364,8 +382,30 @@ Deno.serve(async (req) => {
           controller.enqueue(sse("errore", { messaggio: avviso }));
           await registra(avviso, true);
         } else {
+          // Senza message_stop la risposta non e' finita: o il flusso si e'
+          // rotto, o Claude ha sbattuto contro max_tokens. In tutti e due i
+          // casi si dice, invece di consegnare mezza frase.
+          const incompleta = !stato.finito || stato.motivo === "max_tokens" ||
+                             stato.erroreFlusso !== null;
+          if (incompleta) {
+            console.error("pellegrino-bot: risposta incompleta", {
+              caratteri: completa.length,
+              finito: stato.finito,
+              motivo: stato.motivo,
+              errore: stato.erroreFlusso,
+            });
+          }
+
           const resa = completa.trim().startsWith(FRASE_RESA);
           const id = await registra(completa.trim(), resa);
+
+          if (incompleta) {
+            controller.enqueue(sse("errore", {
+              messaggio: stato.motivo === "max_tokens"
+                ? "La risposta era troppo lunga e si e' fermata qui. Fammi una domanda piu' stretta."
+                : "La risposta si e' interrotta a meta'. Rifai la domanda.",
+            }));
+          }
           controller.enqueue(sse("fine", { escalation: resa, query_id: id }));
         }
       } catch (e) {
