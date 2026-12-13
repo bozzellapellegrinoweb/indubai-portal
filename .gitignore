@@ -8,3 +8,6 @@ node_modules/
 # Le schermate del banco di prova: le rigenera chi lo lancia, e
 # cambiano a ogni giro. Non sono sorgenti.
 tests/banco/*.png
+
+# preferenze personali di Claude Code, non si condividono
+.claude/settings.local.json
