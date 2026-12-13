@@ -301,7 +301,29 @@ Deno.serve(async (req) => {
           },
           body: JSON.stringify({
             model: MODELLO,
-            max_tokens: 900,
+            // Misurato il 13 dicembre 2026 con brain-salute, sulla stessa
+            // chiave e sullo stesso modello, quattro chiamate a confronto:
+            //
+            //   com'era qui (tetto 900)   807 token, 918 caratteri,  8,3 s
+            //   solo tetto largo          791 token, 882 caratteri,  7,6 s
+            //   senza ragionamento        417 token, 957 caratteri,  3,8 s
+            //
+            // Su sonnet 5.5 il ragionamento e' acceso di suo se non si
+            // manda il parametro, il suo testo torna vuoto (display
+            // "omitted") e i suoi token consumano lo stesso max_tokens:
+            // il 62% dell'uscita se ne andava senza che si vedesse una
+            // lettera. Con 900 di tetto il bot finiva i token a meta'
+            // frase — "serve il NOC e i temp" — e a volte prima di
+            // scrivere la prima parola.
+            //
+            // Qui non serve: le voci sono gia' selezionate dalla ricerca,
+            // il lavoro e' metterle in otto righe. Spento si ottiene piu'
+            // testo in meta' tempo.
+            thinking: { type: "between_tools" },
+            // Quattro volte il necessario misurato. Un tetto stretto non
+            // fa risparmiare: fa tagliare, e una risposta tagliata si
+            // rifa' da capo.
+            max_tokens: 4000,
             system: istruzioni(voci),
             stream: true,
             messages: [{
