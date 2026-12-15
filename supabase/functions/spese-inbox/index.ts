@@ -3,13 +3,19 @@
  *
  * Il cliente gira le ricevute dei portali (Meta, Google, Amazon, AWS) al suo
  * indirizzo su spese.indubai.it, oppure mette quell'indirizzo nel campo
- * "billing email" del fornitore una volta sola e non ci pensa piu'. Resend
- * riceve, ci avvisa con un webhook, noi scarichiamo gli allegati, li leggiamo
- * con Claude e creiamo la spesa in stato 'pending'.
+ * "billing email" del fornitore una volta sola e non ci pensa piu'.
+ * Cloudflare Email Routing consegna la mail all'Email Worker spese-mail, che
+ * la passa qui grezza; qui si apre, si leggono gli allegati con Claude e si
+ * crea la spesa in stato 'pending'.
  *
  * Il punto: la spesa finisce nella STESSA coda di expenses.html che lo staff
  * usa gia' per i caricamenti dall'app cliente. Nessuna schermata nuova,
  * nessun processo nuovo: cambia solo da dove arriva il documento.
+ *
+ * Niente provider di posta in mezzo, e nessun costo nuovo: Email Routing e'
+ * gratuito e gira su un dominio che abbiamo gia'. Il worker fa solo da
+ * portalettere perche' sul piano gratuito dei Workers la CPU e' contata e
+ * aprire MIME e PDF la sfonderebbe; qui invece non lo e'.
  *
  * Il problema difficile non e' leggere la ricevuta — quello lo fa gia'
  * client-expense. E' sapere DI CHI e', perche' Meta manda la stessa fattura
@@ -22,60 +28,28 @@
  * Un'attribuzione sbagliata mette la spesa di un cliente nei libri di un
  * altro. Meglio una coda da smistare che un indovinello.
  *
- * verify_jwt = false: lo chiama Resend, che non ha un JWT Supabase. Al posto
- * del JWT c'e' la firma Standard Webhooks, verificata qui sotto. Senza il
- * segreto configurato la funzione rifiuta tutto: un endpoint pubblico che
- * scrive in contabilita' non puo' fidarsi di chi bussa.
+ * verify_jwt = false: la chiama un Worker, che non ha un JWT Supabase. Al
+ * posto del JWT c'e' MAIL_INBOX_TOKEN, confrontato a tempo costante. Senza
+ * quel segreto la funzione rifiuta tutto: un endpoint pubblico che scrive in
+ * contabilita' non puo' fidarsi di chi bussa.
  */
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import PostalMime from 'https://esm.sh/postal-mime@4.2.1';
+import {
+  TIPI_BUONI, allegatiUtili, base64Di, codiceDaIndirizzo, sha256Hex,
+  soloIndirizzo, ugualiACostante,
+} from './logica.ts';
 
-const SUPABASE_URL   = Deno.env.get('SUPABASE_URL') || '';
-const SERVICE_KEY    = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-const ANTHROPIC_KEY  = Deno.env.get('ANTHROPIC_API_KEY') || '';
-// Scaricare gli allegati di una mail ricevuta e' lettura, non invio: la chiave
-// di send-email e' ristretta al solo invio e qui non basta. Ripiega su quella
-// finche' RESEND_FULL_KEY non c'e', cosi' la funzione non si rompe a meta'
-// configurazione: fallira' con un errore leggibile nella riga della coda.
-const RESEND_KEY     = Deno.env.get('RESEND_FULL_KEY') || Deno.env.get('RESEND_API_KEY') || '';
-const WEBHOOK_SECRET = Deno.env.get('RESEND_WEBHOOK_SECRET') || '';
+const SUPABASE_URL  = Deno.env.get('SUPABASE_URL') || '';
+const SERVICE_KEY   = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+const ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_API_KEY') || '';
+const INBOX_TOKEN   = Deno.env.get('MAIL_INBOX_TOKEN') || '';
 
 const MODELLO = 'claude-haiku-5-5';
-const MAX_ALLEGATI = 10;
 const MAX_BYTE = 18 * 1024 * 1024;          // oltre, Claude non lo legge comunque
-const TIPI_BUONI = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-}
-
-// ── Firma Standard Webhooks ────────────────────────────────────────────────
-// id.timestamp.payload firmati in HMAC-SHA256 con il segreto (base64, dopo il
-// prefisso whsec_). L'header puo' contenere piu' firme separate da spazio,
-// perche' durante una rotazione ne valgono due: ne basta una giusta.
-async function firmaValida(raw: string, h: Headers): Promise<boolean> {
-  if (!WEBHOOK_SECRET) return false;
-  const id   = h.get('webhook-id')        || h.get('svix-id')        || '';
-  const ts   = h.get('webhook-timestamp') || h.get('svix-timestamp') || '';
-  const sigs = h.get('webhook-signature') || h.get('svix-signature') || '';
-  if (!id || !ts || !sigs) return false;
-
-  // Un messaggio vecchio e' un messaggio rigiocato: cinque minuti di finestra.
-  const eta = Math.abs(Date.now() / 1000 - Number(ts));
-  if (!isFinite(eta) || eta > 300) return false;
-
-  const segreto = WEBHOOK_SECRET.startsWith('whsec_') ? WEBHOOK_SECRET.slice(6) : WEBHOOK_SECRET;
-  let chiaveBytes: Uint8Array;
-  try { chiaveBytes = Uint8Array.from(atob(segreto), (c) => c.charCodeAt(0)); }
-  catch (_) { return false; }
-
-  const chiave = await crypto.subtle.importKey('raw', chiaveBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const firma  = await crypto.subtle.sign('HMAC', chiave, new TextEncoder().encode(`${id}.${ts}.${raw}`));
-  const atteso = btoa(String.fromCharCode(...new Uint8Array(firma)));
-
-  return sigs.split(' ').some((p) => {
-    const [ver, val] = p.split(',');
-    return ver === 'v1' && val === atteso;
-  });
 }
 
 // ── Lettura della ricevuta ─────────────────────────────────────────────────
@@ -119,16 +93,8 @@ Rules:
   try {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': ANTHROPIC_KEY,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: MODELLO,
-        max_tokens: 2000,
-        messages: [{ role: 'user', content: [source, { type: 'text', text: prompt }] }],
-      }),
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MODELLO, max_tokens: 2000, messages: [{ role: 'user', content: [source, { type: 'text', text: prompt }] }] }),
     });
     if (!r.ok) return null;
     const d = await r.json();
@@ -143,18 +109,6 @@ Rules:
 }
 
 // ── Attribuzione ───────────────────────────────────────────────────────────
-function codiceDaIndirizzo(addr: string): string | null {
-  // invoice-7f3a9c@spese.indubai.it -> 7f3a9c
-  const local = (addr || '').toLowerCase().split('@')[0] || '';
-  const m = local.match(/^invoice-([a-f0-9]{4,32})$/);
-  return m ? m[1] : null;
-}
-
-function soloIndirizzo(s: string): string {
-  const m = (s || '').match(/<([^>]+)>/);
-  return (m ? m[1] : s || '').trim().toLowerCase();
-}
-
 async function trovaCliente(sb: any, destinatari: string[], mittente: string) {
   for (const d of destinatari) {
     const code = codiceDaIndirizzo(d);
@@ -178,78 +132,31 @@ async function trovaCliente(sb: any, destinatari: string[], mittente: string) {
   return { client: null, reason: null, code: null };
 }
 
-// ── Allegati ───────────────────────────────────────────────────────────────
-async function allegatiDi(emailId: string) {
-  if (!RESEND_KEY) throw new Error('RESEND_FULL_KEY non configurata');
-  const r = await fetch(`https://api.resend.com/emails/receiving/${emailId}/attachments`, {
-    headers: { Authorization: `Bearer ${RESEND_KEY}` },
-  });
-  if (!r.ok) throw new Error(`resend allegati ${r.status}: ${(await r.text()).slice(0, 200)}`);
-  const d = await r.json();
-  return Array.isArray(d?.data) ? d.data : [];
-}
-
-function base64Di(bytes: Uint8Array): string {
-  // A pezzi: String.fromCharCode su un file intero sfonda lo stack.
-  let s = '';
-  const passo = 0x8000;
-  for (let i = 0; i < bytes.length; i += passo) {
-    s += String.fromCharCode(...bytes.subarray(i, i + passo));
-  }
-  return btoa(s);
-}
-
-// ── Il lavoro vero, dopo aver gia' risposto a Resend ───────────────────────
-async function lavora(sb: any, rigaId: string, emailId: string, cliente: any) {
-  const allegati = await allegatiDi(emailId);
-  const meta = allegati.map((a: any) => ({
-    id: a.id, filename: a.filename, content_type: a.content_type, size: a.size ?? null,
-  }));
-
-  const utili = allegati
-    .filter((a: any) => TIPI_BUONI.includes((a.content_type || '').toLowerCase()))
-    .slice(0, MAX_ALLEGATI);
-
-  if (!utili.length) {
-    await sb.from('expense_inbox').update({
-      attachments: meta,
-      status: 'da_smistare',
-      error_msg: allegati.length
-        ? 'nessun allegato leggibile (ne sono arrivati ' + allegati.length + ')'
-        : 'nessun allegato: la ricevuta e\' probabilmente nel corpo del messaggio',
-    }).eq('id', rigaId);
-    return;
-  }
-
+// ── Il lavoro vero, dopo aver gia' risposto al worker ───────────────────────
+async function lavora(sb: any, rigaId: string, utili: any[], cliente: any) {
   const spese: string[] = [];
   const problemi: string[] = [];
 
   for (const a of utili) {
     try {
-      const dl = await fetch(a.download_url);
-      if (!dl.ok) throw new Error(`download ${dl.status}`);
-      const bytes = new Uint8Array(await dl.arrayBuffer());
-      if (bytes.length > MAX_BYTE) throw new Error(`troppo grande (${Math.round(bytes.length / 1048576)} MB)`);
-
-      const mime = (a.content_type || 'application/pdf').toLowerCase();
-      const ext  = mime === 'application/pdf' ? 'pdf' : (mime.split('/')[1] || 'jpg');
+      if (a.bytes.length > MAX_BYTE) throw new Error(`troppo grande (${Math.round(a.bytes.length / 1048576)} MB)`);
+      const ext  = a.mime === 'application/pdf' ? 'pdf' : (a.mime.split('/')[1] || 'jpg');
       const path = `${cliente.id}/${crypto.randomUUID()}.${ext}`;
-      const up = await sb.storage.from('expense-receipts').upload(path, bytes, { contentType: mime, upsert: false });
+      const up = await sb.storage.from('expense-receipts').upload(path, a.bytes, { contentType: a.mime, upsert: false });
       if (up.error) throw new Error('storage: ' + up.error.message);
 
-      const ai = await leggiRicevuta(base64Di(bytes), mime);
+      const ai = await leggiRicevuta(base64Di(a.bytes), a.mime);
       const data = ai?.date && /^\d{4}-\d{2}-\d{2}$/.test(ai.date) ? ai.date : null;
       const taxInvoice = ai?.is_tax_invoice === true;
       const trn = (ai?.supplier_trn || '').toString().replace(/\D/g, '') || null;
       // IVA solo su tax invoice: niente IVA inventata, come in client-expense.
-      const iva = (taxInvoice && ai && ai.vat_amount != null && !isNaN(Number(ai.vat_amount)))
-        ? Number(ai.vat_amount) : 0;
+      const iva = (taxInvoice && ai && ai.vat_amount != null && !isNaN(Number(ai.vat_amount))) ? Number(ai.vat_amount) : 0;
 
       const ins = await sb.from('client_expenses').insert({
         client_id: cliente.id,
         zoho_org_id: cliente.zoho_org_id || null,
         storage_path: path,
-        mime_type: mime,
+        mime_type: a.mime,
         vendor: ai?.vendor || null,
         expense_date: data,
         amount: (ai && ai.amount != null && !isNaN(Number(ai.amount))) ? Number(ai.amount) : null,
@@ -260,19 +167,18 @@ async function lavora(sb: any, rigaId: string, emailId: string, cliente: any) {
         vat_amount: iva,
         ai_raw: ai || null,
         // Chi approva deve vedere subito che questa non l'ha caricata il
-        // cliente dall'app: e' arrivata per email, e da chi.
-        note: `Ricevuta per email (${a.filename || 'allegato'})`,
+        // cliente dall'app: e' arrivata per email.
+        note: `Ricevuta per email (${a.filename})`,
         status: 'pending',
       }).select('id').single();
       if (ins.error) throw new Error('db: ' + ins.error.message);
       spese.push(ins.data.id);
     } catch (e) {
-      problemi.push(`${a.filename || a.id}: ${(e as Error).message}`);
+      problemi.push(`${a.filename}: ${(e as Error).message}`);
     }
   }
 
   await sb.from('expense_inbox').update({
-    attachments: meta,
     expense_ids: spese,
     status: spese.length ? 'lavorata' : 'errore',
     error_msg: problemi.length ? problemi.join(' | ').slice(0, 1000) : null,
@@ -282,40 +188,57 @@ async function lavora(sb: any, rigaId: string, emailId: string, cliente: any) {
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return json({ ok: false, error: 'method_not_allowed' }, 405);
 
-  const raw = await req.text();
-  if (!(await firmaValida(raw, req.headers))) {
-    return json({ ok: false, error: 'firma_non_valida' }, 401);
+  // Niente segreto configurato, niente ingresso: si chiude, non si apre.
+  const presentato = req.headers.get('x-inbox-token') || '';
+  if (!INBOX_TOKEN || !ugualiACostante(presentato, INBOX_TOKEN)) {
+    return json({ ok: false, error: 'token_non_valido' }, 401);
   }
 
-  let evento: any;
-  try { evento = JSON.parse(raw); } catch (_) { return json({ ok: false, error: 'json' }, 400); }
-  if (evento?.type !== 'email.received') return json({ ok: true, ignorato: evento?.type || null });
+  const grezzo = new Uint8Array(await req.arrayBuffer());
+  if (!grezzo.length) return json({ ok: false, error: 'corpo_vuoto' }, 400);
 
-  const d = evento.data || {};
-  const emailId = (d.email_id || '').toString();
-  if (!emailId) return json({ ok: false, error: 'email_id_mancante' }, 400);
+  let mail: any;
+  try { mail = await new PostalMime().parse(grezzo.buffer); }
+  catch (e) { return json({ ok: false, error: 'mime: ' + (e as Error).message }, 400); }
 
   const sb = createClient(SUPABASE_URL, SERVICE_KEY);
 
-  const destinatari = [...(d.to || []), ...(d.received_for || [])]
-    .map((x: any) => soloIndirizzo(String(x))).filter(Boolean);
-  const mittente = soloIndirizzo(String(d.from || ''));
+  // Il destinatario vero e' quello dell'inviluppo SMTP, che il worker ci
+  // passa: nelle intestazioni puo' non comparire (inoltri, liste, Bcc).
+  const buste = [req.headers.get('x-mail-to') || ''];
+  const intestazioni = [...(mail.to || []), ...(mail.cc || [])].map((x: any) => x?.address || '');
+  const destinatari = [...buste, ...intestazioni].map(soloIndirizzo).filter(Boolean);
+  const mittente = soloIndirizzo(req.headers.get('x-mail-from') || mail.from?.address || '');
 
   const { client: cliente, reason, code } = await trovaCliente(sb, destinatari, mittente);
+  const utili = allegatiUtili(mail);
+  const meta = (mail.attachments || []).map((a: any) => ({
+    filename: a.filename || null, content_type: a.mimeType || null, disposition: a.disposition || null,
+  }));
 
-  // L'inserimento e' la guardia contro i doppioni: provider_id e' unique, e un
-  // webhook ripetuto non puo' creare la stessa spesa due volte. In
-  // contabilita' un documento contato due volte fa piu' danno di uno mancante.
+  // L'identita' del messaggio e' Message-ID piu' destinatario: lo stesso
+  // messaggio consegnato a due indirizzi sono due consegne, ma lo stesso
+  // messaggio riprovato e' lo stesso. In contabilita' un documento contato
+  // due volte fa piu' danno di uno mancante.
+  const idMsg = (mail.messageId || '').toString().trim();
+  const providerId = 'cf:' + (idMsg ? `${idMsg}|${destinatari[0] || ''}` : await sha256Hex(grezzo));
+
+  const senzaAllegati = utili.length === 0;
   const ins = await sb.from('expense_inbox').insert({
-    provider_id: emailId,
+    provider_id: providerId,
     to_address: destinatari[0] || null,
     inbound_code: code,
     from_address: mittente || 'sconosciuto',
-    subject: (d.subject || '').toString().slice(0, 500) || null,
-    received_at: d.created_at || new Date().toISOString(),
+    subject: (mail.subject || '').toString().slice(0, 500) || null,
+    received_at: mail.date || new Date().toISOString(),
     client_id: cliente?.id || null,
     match_reason: reason,
-    status: cliente ? 'lavorata' : 'da_smistare',
+    attachments: meta,
+    status: (cliente && !senzaAllegati) ? 'lavorata' : 'da_smistare',
+    error_msg: senzaAllegati
+      ? (meta.length ? 'nessun allegato leggibile (ne sono arrivati ' + meta.length + ')'
+                     : 'nessun allegato: la ricevuta e\' probabilmente nel corpo del messaggio')
+      : null,
   }).select('id').single();
 
   if (ins.error) {
@@ -324,16 +247,15 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, error: ins.error.message }, 500);
   }
 
-  if (!cliente) {
-    // Senza cliente non si tocca niente: il messaggio resta in coda e lo
-    // smista una persona, che cosi' scrive anche la regola per la prossima.
-    return json({ ok: true, in_coda: true, id: ins.data.id });
-  }
+  // Senza cliente, o senza allegati, non si tocca niente: il messaggio resta
+  // in coda e lo smista una persona, che cosi' scrive anche la regola per la
+  // prossima volta.
+  if (!cliente || senzaAllegati) return json({ ok: true, in_coda: true, id: ins.data.id });
 
-  // Resend aspetta una risposta, non che leggiamo tre PDF: rispondiamo subito
-  // e lavoriamo dopo. Se qualcosa si rompe la riga resta con status 'errore',
-  // visibile nel portale, invece di far scadere il webhook.
-  const lavoro = lavora(sb, ins.data.id, emailId, cliente).catch(async (e) => {
+  // Il worker aspetta una risposta, non che leggiamo tre PDF: rispondiamo
+  // subito e lavoriamo dopo. Se qualcosa si rompe la riga resta con status
+  // 'errore', visibile nel portale, invece di far fallire la consegna.
+  const lavoro = lavora(sb, ins.data.id, utili, cliente).catch(async (e) => {
     await sb.from('expense_inbox')
       .update({ status: 'errore', error_msg: (e as Error).message.slice(0, 1000) })
       .eq('id', ins.data.id);
@@ -342,5 +264,5 @@ Deno.serve(async (req: Request) => {
   if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime.waitUntil) EdgeRuntime.waitUntil(lavoro);
   else await lavoro;
 
-  return json({ ok: true, id: ins.data.id, cliente: cliente.company_name, come: reason });
+  return json({ ok: true, id: ins.data.id, cliente: cliente.company_name, come: reason, allegati: utili.length });
 });
