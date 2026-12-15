@@ -113,6 +113,17 @@ nell'indirizzo, che non sbaglia.
 lo stesso file che importa `index.ts`: la guardia, l'attribuzione, il filtro
 degli allegati e quello degli indirizzi. Non serve nessuna dipendenza.
 
+## Una trappola gia' pestata
+
+Le due tabelle erano nate con le policy RLS ma senza GRANT. Sono due cose
+diverse: la policy dice chi puo' vedere cosa, la GRANT se un ruolo puo'
+toccare la tabella. Senza GRANT nemmeno `service_role` entra, policy o no, e
+la prima mail di prova si e' fermata su `permission denied for table
+expense_inbox` — con la funzione che rispondeva 500 e il mittente che avrebbe
+riprovato all'infinito. Rimesse a posto in
+`20261216130000_spese_inbox_grants.sql`. Per ogni tabella nuova: le GRANT
+vanno scritte a mano, nella stessa migrazione.
+
 ## Cosa manca ancora
 
 - La pagina del portale per smistare la coda e scrivere le regole. Oggi
