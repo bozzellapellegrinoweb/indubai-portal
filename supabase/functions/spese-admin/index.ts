@@ -21,7 +21,10 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
 const SERVICE_KEY  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const ANON_KEY     = Deno.env.get('SUPABASE_ANON_KEY') || '';
-const RESEND_KEY   = Deno.env.get('RESEND_API_KEY') || '';
+// Non la stessa chiave di send-email: quella e' ristretta al solo invio, e per
+// creare il dominio di ricezione e il webhook serve una chiave a pieno accesso.
+// Due chiavi separate, cosi' chi manda la posta non puo' anche riconfigurarla.
+const RESEND_KEY   = Deno.env.get('RESEND_FULL_KEY') || '';
 
 const DOMINIO = 'spese.indubai.it';
 
@@ -43,7 +46,7 @@ function maschera(s: string | null | undefined): string | null {
 }
 
 async function resend(path: string, init: RequestInit = {}) {
-  if (!RESEND_KEY) throw new Error('RESEND_API_KEY non configurata');
+  if (!RESEND_KEY) throw new Error('RESEND_FULL_KEY non configurata: serve una chiave Resend a pieno accesso');
   const r = await fetch(`https://api.resend.com${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${RESEND_KEY}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
@@ -55,11 +58,25 @@ async function resend(path: string, init: RequestInit = {}) {
   return corpo;
 }
 
+// Il ruolo si legge dal token, non confrontando stringhe di chiavi: le chiavi
+// si ruotano, e un confronto che fallisce in silenzio chiude fuori anche chi
+// ha diritto di entrare. verify_jwt = true ha gia' verificato la firma qui
+// sopra, quindi il payload e' attendibile.
+function ruoloDalToken(jwt: string): string | null {
+  try {
+    const p = jwt.split('.')[1];
+    const b64 = p.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(p.length / 4) * 4, '=');
+    return JSON.parse(atob(b64))?.role || null;
+  } catch (_) {
+    return null;
+  }
+}
+
 async function chiAmministra(req: Request): Promise<boolean> {
   const auth = (req.headers.get('Authorization') || '').replace('Bearer ', '').trim();
   if (!auth) return false;
   // La service role key e' l'amministrazione per definizione.
-  if (auth === SERVICE_KEY) return true;
+  if (auth === SERVICE_KEY || ruoloDalToken(auth) === 'service_role') return true;
   const sbUtente = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: `Bearer ${auth}` } } });
   const { data: u } = await sbUtente.auth.getUser();
   if (!u?.user?.id) return false;

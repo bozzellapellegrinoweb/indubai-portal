@@ -32,7 +32,11 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 const SUPABASE_URL   = Deno.env.get('SUPABASE_URL') || '';
 const SERVICE_KEY    = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const ANTHROPIC_KEY  = Deno.env.get('ANTHROPIC_API_KEY') || '';
-const RESEND_KEY     = Deno.env.get('RESEND_API_KEY') || '';
+// Scaricare gli allegati di una mail ricevuta e' lettura, non invio: la chiave
+// di send-email e' ristretta al solo invio e qui non basta. Ripiega su quella
+// finche' RESEND_FULL_KEY non c'e', cosi' la funzione non si rompe a meta'
+// configurazione: fallira' con un errore leggibile nella riga della coda.
+const RESEND_KEY     = Deno.env.get('RESEND_FULL_KEY') || Deno.env.get('RESEND_API_KEY') || '';
 const WEBHOOK_SECRET = Deno.env.get('RESEND_WEBHOOK_SECRET') || '';
 
 const MODELLO = 'claude-haiku-5-5';
@@ -176,7 +180,7 @@ async function trovaCliente(sb: any, destinatari: string[], mittente: string) {
 
 // ── Allegati ───────────────────────────────────────────────────────────────
 async function allegatiDi(emailId: string) {
-  if (!RESEND_KEY) return [];
+  if (!RESEND_KEY) throw new Error('RESEND_FULL_KEY non configurata');
   const r = await fetch(`https://api.resend.com/emails/receiving/${emailId}/attachments`, {
     headers: { Authorization: `Bearer ${RESEND_KEY}` },
   });

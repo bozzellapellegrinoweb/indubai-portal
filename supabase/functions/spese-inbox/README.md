@@ -51,9 +51,18 @@ fida di chi bussa.
 
 | nome | a cosa serve |
 |---|---|
-| `RESEND_API_KEY` | gia' presente (la usa `send-email`): scarica gli allegati |
+| `RESEND_FULL_KEY` | **da aggiungere**: chiave Resend a pieno accesso — configura il dominio e scarica gli allegati |
 | `RESEND_WEBHOOK_SECRET` | **da aggiungere**: verifica la firma del webhook |
 | `ANTHROPIC_API_KEY` | gia' presente: legge le ricevute |
+| `RESEND_API_KEY` | gia' presente, resta a `send-email`: e' ristretta al solo invio |
+
+La chiave che c'e' oggi nei segreti e' **Sending access**, cioe' ristretta al
+solo invio: su `/domains` risponde `restricted_api_key`. Resend ha due soli
+livelli, "Sending access" e "Full access", quindi per creare il dominio di
+ricezione, il webhook e per scaricare gli allegati serve una chiave **Full
+access**. Si crea dal dashboard Resend, pagina API keys, e si vede una volta
+sola. Va tenuta separata da quella di invio: cosi' chi manda la posta non puo'
+anche riconfigurarla.
 
 ## Gli indirizzi
 
