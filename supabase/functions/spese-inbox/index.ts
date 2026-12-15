@@ -46,7 +46,7 @@ const ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_API_KEY') || '';
 const INBOX_TOKEN   = Deno.env.get('MAIL_INBOX_TOKEN') || '';
 
 const MODELLO = 'claude-haiku-5-5';
-const MAX_BYTE = 18 * 1024 * 1024;          // oltre, Claude non lo legge comunque
+const MAX_BYTE = 15 * 1024 * 1024;          // il tetto del bucket expense-receipts
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });

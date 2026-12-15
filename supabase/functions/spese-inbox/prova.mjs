@@ -50,7 +50,7 @@ const scelti = allegatiUtili({ attachments: [
   finto('fattura.pdf', 'application/pdf', 1),                  // un PDF resta sempre: nessuno lo allega per decorazione
   finto('logo.png', 'image/png', 4, 'inline'),                 // logo della firma: via
   finto('scontrino.jpg', 'image/jpeg', 300, 'attachment'),     // foto vera: resta
-  finto('tracker.gif', 'image/gif', 1, 'inline'),              // pixel di tracciamento: via
+  finto('tracker.gif', 'image/gif', 1, 'inline'),              // pixel di tracciamento: via (il bucket i GIF non li accetta)
   finto('note.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 50),
 ] }).map((a) => a.filename);
 prova('allegati scelti', ['fattura.pdf', 'scontrino.jpg'], scelti);
@@ -58,6 +58,8 @@ prova('allegati scelti', ['fattura.pdf', 'scontrino.jpg'], scelti);
 const tanti = Array.from({ length: 25 }, (_, i) => finto(`f${i}.pdf`, 'application/pdf', 1));
 prova('mai piu di dieci', 10, allegatiUtili({ attachments: tanti }).length);
 prova('nessun allegato', 0, allegatiUtili({}).length);
+prova('heic fuori: Claude non lo legge', 0, allegatiUtili({ attachments: [finto('IMG_4312.heic', 'image/heic', 2000)] }).length);
+prova('gif fuori: il bucket non lo accetta', 0, allegatiUtili({ attachments: [finto('grande.gif', 'image/gif', 2000)] }).length);
 
 let fallite = 0;
 for (const [nome, ok, atteso, ottenuto] of casi) {

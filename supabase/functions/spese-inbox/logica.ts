@@ -5,7 +5,13 @@
  * sul codice vero invece che su una copia riscritta a mano.
  */
 
-export const TIPI_BUONI = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+// Gli stessi tipi che accetta il bucket expense-receipts, meno quelli che
+// Claude non sa leggere: un file che passa di qui e poi viene rifiutato dallo
+// storage diventa una riga in errore da guardare a mano, cioe' esattamente il
+// lavoro che si voleva togliere di mezzo. image/heic resta fuori di proposito
+// (il bucket lo accetta, Claude no): una foto HEIC finisce in coda con scritto
+// che non c'era niente di leggibile, invece di fallire a meta' strada.
+export const TIPI_BUONI = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
 export const MAX_ALLEGATI = 10;
 export const MIN_BYTE_IMMAGINE = 20 * 1024;   // sotto, e' il logo di una firma
 
