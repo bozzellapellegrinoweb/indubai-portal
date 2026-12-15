@@ -109,9 +109,22 @@ nell'indirizzo, che non sbaglia.
 
 ## La prova
 
-`node supabase/functions/spese-inbox/prova.mjs` — ventidue casi su `logica.ts`,
+`node supabase/functions/spese-inbox/prova.mjs` — ventiquattro casi su `logica.ts`,
 lo stesso file che importa `index.ts`: la guardia, l'attribuzione, il filtro
 degli allegati e quello degli indirizzi. Non serve nessuna dipendenza.
+
+## L'inviluppo, non le intestazioni
+
+Il destinatario si legge solo dall'inviluppo SMTP, cioe' dall'indirizzo a cui
+la mail e' stata consegnata davvero, che il worker passa in `x-mail-to`. Le
+intestazioni `To` e `Cc` le scrive chi manda: con una regola catch-all
+chiunque conoscesse il codice di un cliente potrebbe spedire a un indirizzo
+qualsiasi del sottodominio mettendo quel codice nel `To`, e la spesa
+finirebbe nei libri di quel cliente. La prima versione le leggeva entrambe e
+il buco c'era davvero: provato, visto, chiuso.
+
+L'inviluppo e' anche l'unico che vede un Ccn, quindi non si perde niente a
+fidarsi solo di lui.
 
 ## Una trappola gia' pestata
 

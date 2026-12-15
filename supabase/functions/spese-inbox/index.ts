@@ -203,11 +203,13 @@ Deno.serve(async (req: Request) => {
 
   const sb = createClient(SUPABASE_URL, SERVICE_KEY);
 
-  // Il destinatario vero e' quello dell'inviluppo SMTP, che il worker ci
-  // passa: nelle intestazioni puo' non comparire (inoltri, liste, Bcc).
-  const buste = [req.headers.get('x-mail-to') || ''];
-  const intestazioni = [...(mail.to || []), ...(mail.cc || [])].map((x: any) => x?.address || '');
-  const destinatari = [...buste, ...intestazioni].map(soloIndirizzo).filter(Boolean);
+  // SOLO il destinatario dell'inviluppo SMTP, quello a cui la mail e' stata
+  // consegnata davvero e che il worker ci passa. Le intestazioni To e Cc le
+  // scrive chi manda, e con una regola catch-all chiunque potrebbe spedire a
+  // un indirizzo qualsiasi del sottodominio mettendo pero' nel To il codice di
+  // un cliente: la spesa finirebbe nei libri di quel cliente. L'inviluppo non
+  // si puo' falsificare cosi', ed e' anche l'unico che vede un Ccn.
+  const destinatari = [soloIndirizzo(req.headers.get('x-mail-to') || '')].filter(Boolean);
   const mittente = soloIndirizzo(req.headers.get('x-mail-from') || mail.from?.address || '');
 
   // La regola su Cloudflare e' un catch-all, quindi qui arriva anche cio' che
