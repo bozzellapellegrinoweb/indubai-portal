@@ -50,11 +50,22 @@ ritardo che una ricevuta persa.
    Aggiunge e blocca i quattro record sul sottodominio.
 2. **Il worker.** `cloudflare/spese-mail/worker.js`, con `INBOX_URL` e il
    segreto `INBOX_TOKEN`.
-3. **Le regole.** Una regola di instradamento per indirizzo, verso il worker.
-   Email Routing non da' il catch-all sui sottodomini, solo sull'apice — e
-   l'apice e' Aruba. Il limite e' 200 regole per dominio: in pratica non
-   stringe, perche' la regola si crea quando si consegna l'indirizzo a un
-   cliente, non per tutti e 209 i clienti in anagrafica.
+3. **La regola.** Una sola, catch-all, verso il worker. La documentazione dice
+   che il catch-all e' solo per l'apice, ma e' una regola di zona: siccome
+   l'MX dell'apice resta Aruba, a Cloudflare arriva soltanto la posta del
+   sottodominio, e quindi il catch-all vede solo quella. Cosi' ogni cliente ha
+   il suo indirizzo senza una regola a testa e senza il tetto delle 200 regole
+   per dominio.
+
+   Il prezzo e' che arriva anche cio' che non abbiamo mai consegnato: per
+   questo `spese-inbox` scarta senza lasciare traccia tutto cio' che non e'
+   `invoice@` o `invoice-<codice>@`. Una coda da smistare piena di spam non la
+   guarda piu' nessuno, e una coda che nessuno guarda e' peggio di non averla.
+
+   Da sapere per il futuro: se un giorno qualcuno accendesse Email Routing
+   anche sull'apice, quel catch-all comincerebbe a prendersi la posta di
+   `@indubai.it`. Accendere l'apice significa pero' sostituire l'MX di Aruba,
+   che non si fa per sbaglio.
 4. **Il segreto condiviso.** Lo stesso valore in `MAIL_INBOX_TOKEN` (segreti
    delle edge function) e in `INBOX_TOKEN` (segreti del worker).
 5. **Prova.** Mandare una mail con un PDF a `invoice-<codice>@spese.indubai.it`
@@ -98,9 +109,9 @@ nell'indirizzo, che non sbaglia.
 
 ## La prova
 
-`node supabase/functions/spese-inbox/prova.mjs` — sedici casi su `logica.ts`,
-lo stesso file che importa `index.ts`: la guardia, l'attribuzione e il filtro
-degli allegati. Non serve nessuna dipendenza.
+`node supabase/functions/spese-inbox/prova.mjs` — ventidue casi su `logica.ts`,
+lo stesso file che importa `index.ts`: la guardia, l'attribuzione, il filtro
+degli allegati e quello degli indirizzi. Non serve nessuna dipendenza.
 
 ## Cosa manca ancora
 

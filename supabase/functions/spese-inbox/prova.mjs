@@ -11,7 +11,7 @@
 //
 //   node supabase/functions/spese-inbox/prova.mjs
 
-import { allegatiUtili, codiceDaIndirizzo, soloIndirizzo, ugualiACostante } from './logica.ts';
+import { allegatiUtili, codiceDaIndirizzo, indirizzoNostro, soloIndirizzo, ugualiACostante } from './logica.ts';
 
 const casi = [];
 const prova = (nome, atteso, ottenuto) =>
@@ -33,6 +33,14 @@ prova('niente plus-addressing', null, codiceDaIndirizzo('invoice+7f3a9c@spese.in
 prova('codice non esadecimale', null, codiceDaIndirizzo('invoice-zzzz@spese.indubai.it'));
 prova('indirizzo fra parentesi angolari', 'mario@cliente.com', soloIndirizzo('Mario Rossi <Mario@Cliente.com>'));
 prova('indirizzo nudo', 'billing@facebookmail.com', soloIndirizzo(' Billing@FacebookMail.com '));
+
+// ── il filtro del catch-all ──
+prova('nostro: pubblico', true, indirizzoNostro('invoice@spese.indubai.it'));
+prova('nostro: con codice', true, indirizzoNostro('invoice-7f3a9c@spese.indubai.it'));
+prova('nostro: codice sbagliato passa lo stesso', true, indirizzoNostro('invoice-aaaa@spese.indubai.it'));
+prova('non nostro: spam', false, indirizzoNostro('newsletter@spese.indubai.it'));
+prova('non nostro: info', false, indirizzoNostro('info@spese.indubai.it'));
+prova('non nostro: vuoto', false, indirizzoNostro(''));
 
 // ── gli allegati ──
 const finto = (filename, mimeType, kb, disposition) => ({

@@ -36,8 +36,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import PostalMime from 'https://esm.sh/postal-mime@4.2.1';
 import {
-  TIPI_BUONI, allegatiUtili, base64Di, codiceDaIndirizzo, sha256Hex,
-  soloIndirizzo, ugualiACostante,
+  TIPI_BUONI, allegatiUtili, base64Di, codiceDaIndirizzo, indirizzoNostro,
+  sha256Hex, soloIndirizzo, ugualiACostante,
 } from './logica.ts';
 
 const SUPABASE_URL  = Deno.env.get('SUPABASE_URL') || '';
@@ -209,6 +209,14 @@ Deno.serve(async (req: Request) => {
   const intestazioni = [...(mail.to || []), ...(mail.cc || [])].map((x: any) => x?.address || '');
   const destinatari = [...buste, ...intestazioni].map(soloIndirizzo).filter(Boolean);
   const mittente = soloIndirizzo(req.headers.get('x-mail-from') || mail.from?.address || '');
+
+  // La regola su Cloudflare e' un catch-all, quindi qui arriva anche cio' che
+  // non abbiamo mai consegnato a nessuno. Lo si lascia cadere senza lasciare
+  // traccia: una coda da smistare piena di spam non la guarda piu' nessuno,
+  // e una coda che nessuno guarda e' peggio di non averla.
+  if (!destinatari.some(indirizzoNostro)) {
+    return json({ ok: true, ignorata: true });
+  }
 
   const { client: cliente, reason, code } = await trovaCliente(sb, destinatari, mittente);
   const utili = allegatiUtili(mail);

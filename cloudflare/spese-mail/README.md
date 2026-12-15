@@ -26,13 +26,14 @@ scrive in contabilita'. Va messo come **secret** del worker, non come variabile
 in chiaro, e deve coincidere con `MAIL_INBOX_TOKEN` nei segreti delle edge
 function.
 
-## Le regole di instradamento
+## La regola di instradamento
 
-Email Routing non da' il catch-all sui sottodomini, solo sull'apice — e
-l'apice di `indubai.it` e' Aruba, che non si tocca. Quindi ogni indirizzo
-vuole la sua regola, fino a 200 per dominio. In pratica non e' un limite: la
-regola si crea quando si consegna l'indirizzo a un cliente, non per tutti e
-209 i clienti in anagrafica.
+Una sola, catch-all, verso questo worker. La documentazione presenta il
+catch-all come una cosa dell'apice, ma e' una regola di zona: l'MX dell'apice
+di `indubai.it` resta Aruba, quindi a Cloudflare arriva solo la posta di
+`spese.indubai.it` e solo quella il catch-all puo' vedere. Cosi' ogni cliente
+ha il suo indirizzo senza una regola a testa.
 
-Se un giorno servisse il catch-all, l'unica strada e' un dominio il cui apice
-non abbia posta.
+In cambio arriva anche cio' che non abbiamo consegnato a nessuno: e'
+`spese-inbox` a scartare tutto cio' che non e' `invoice@` o
+`invoice-<codice>@`, senza lasciarne traccia.

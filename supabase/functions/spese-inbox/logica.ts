@@ -36,6 +36,20 @@ export function codiceDaIndirizzo(addr: string): string | null {
   return m ? m[1] : null;
 }
 
+/**
+ * Un indirizzo che abbiamo davvero consegnato noi, cioe' `invoice@` o
+ * `invoice-<codice>@`. Serve perche' la regola su Cloudflare e' un catch-all:
+ * qualunque cosa@spese.indubai.it arriva qui, spam compreso. Senza questo
+ * filtro la coda da smistare si riempirebbe di posta che non ci riguarda.
+ * Un codice sbagliato passa lo stesso (combacia con `invoice-<esadecimale>`)
+ * e finisce in coda, che e' giusto: un cliente che sbaglia a copiare deve
+ * trovare la sua ricevuta da qualche parte, non vederla sparire.
+ */
+export function indirizzoNostro(addr: string): boolean {
+  const local = (addr || '').toLowerCase().split('@')[0] || '';
+  return local === 'invoice' || /^invoice-[a-f0-9]{4,32}$/.test(local);
+}
+
 export function soloIndirizzo(s: string): string {
   const m = (s || '').match(/<([^>]+)>/);
   return (m ? m[1] : s || '').trim().toLowerCase();
