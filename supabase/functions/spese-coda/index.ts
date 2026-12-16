@@ -24,6 +24,7 @@
  */
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { leggiRicevuta } from '../_shared/spese/ricevuta.ts';
+import { patternRegola, type Regola } from '../_shared/spese/regole.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
 const SERVICE_KEY  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -38,20 +39,6 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: CORS });
 }
 
-/**
- * Su un dominio di posta gratuita una regola per dominio e' una trappola:
- * "tutto quello che arriva da @gmail.com e' di questo cliente" attribuirebbe
- * a lui le ricevute di chiunque altro scriva da Gmail, in silenzio e per
- * sempre. Su questi domini si puo' scrivere solo la regola sull'indirizzo
- * esatto, che e' una persona sola.
- */
-const POSTA_GRATUITA = [
-  'gmail.com', 'googlemail.com', 'outlook.com', 'outlook.it', 'hotmail.com', 'hotmail.it',
-  'live.com', 'live.it', 'msn.com', 'yahoo.com', 'yahoo.it', 'icloud.com', 'me.com',
-  'mac.com', 'aol.com', 'libero.it', 'virgilio.it', 'tiscali.it', 'alice.it',
-  'protonmail.com', 'proton.me', 'gmx.com', 'gmx.net', 'web.de', 'qq.com', '163.com',
-];
-
 function estensione(mime: string): string {
   const m = (mime || '').toLowerCase();
   if (m === 'application/pdf') return 'pdf';
@@ -59,10 +46,11 @@ function estensione(mime: string): string {
 }
 
 /**
- * La regola che scrive chi smista. `pattern` ha la stessa forma che cerca
- * trovaCliente() in spese-inbox: l'indirizzo intero, oppure `@dominio`.
- * L'ultima decisione di una persona vince su quella di prima — e' una persona
- * che la sta prendendo adesso, guardando il documento.
+ * La regola che scrive chi smista. Quale pattern scrivere lo decide
+ * patternRegola() in `_shared/spese/regole.ts`, che e' pura e si prova senza
+ * database; qui resta solo il salvataggio. L'ultima decisione di una persona
+ * vince su quella di prima: e' una persona che la sta prendendo adesso,
+ * guardando il documento.
  */
 async function scriviRegola(
   sb: any,
@@ -70,35 +58,18 @@ async function scriviRegola(
   riga: any,
   cliente: any,
   utenteId: string,
-): Promise<{ pattern: string | null; avviso: string | null }> {
-  if (tipo !== 'mittente' && tipo !== 'dominio') return { pattern: null, avviso: null };
-
-  const indirizzo = (riga.from_address || '').toLowerCase();
-  const dominio = (riga.from_domain || (indirizzo.includes('@') ? '@' + indirizzo.split('@')[1] : '')).toLowerCase();
-
-  let pattern = tipo === 'dominio' ? dominio : indirizzo;
-  let avviso: string | null = null;
-
-  if (tipo === 'dominio') {
-    const nudo = dominio.replace(/^@/, '');
-    if (!nudo) return { pattern: null, avviso: 'dominio del mittente sconosciuto: regola non scritta' };
-    if (POSTA_GRATUITA.includes(nudo)) {
-      pattern = indirizzo;
-      avviso = `${dominio} e' posta gratuita: scritta la regola sul solo indirizzo ${indirizzo}`;
-    }
-  }
-  if (!pattern || !pattern.includes('@')) {
-    return { pattern: null, avviso: 'mittente sconosciuto: regola non scritta' };
-  }
+): Promise<Regola> {
+  const scelta = patternRegola(tipo, riga.from_address || '', riga.from_domain);
+  if (!scelta.pattern) return scelta;
 
   const { error } = await sb.from('inbox_senders').upsert({
-    pattern,
+    pattern: scelta.pattern,
     client_id: cliente.id,
     created_by: utenteId,
     note: `scritta smistando a mano una mail di ${riga.from_address}`,
   }, { onConflict: 'pattern' });
   if (error) return { pattern: null, avviso: 'regola non scritta: ' + error.message };
-  return { pattern, avviso };
+  return scelta;
 }
 
 Deno.serve(async (req: Request) => {
@@ -144,9 +115,8 @@ Deno.serve(async (req: Request) => {
   // Il messaggio non e' una spesa (una newsletter, una ricevuta nel corpo del
   // testo, un doppione). I file messi da parte si cancellano: tenerli vuol
   // dire pagare per sempre lo storage di qualcosa che nessuno aprira' piu'.
-  // La regola sul mittente si puo' scrivere lo stesso, ed e' il caso utile:
-  // "da questo indirizzo non arrivano spese" non si puo' dire, ma "e' di
-  // questo cliente" si', e la volta buona non torna in coda.
+  // Nessuna regola sul mittente: qui non si e' scelto un cliente, e una
+  // regola si scrive solo quando si sa a chi punta.
   if (azione === 'scarta') {
     if (conFile.length) {
       const { error } = await sb.storage.from('expense-receipts').remove(conFile.map((a) => a.path));
@@ -190,12 +160,15 @@ Deno.serve(async (req: Request) => {
       // Il file va nella cartella del cliente, come ogni altra ricevuta: chi
       // un domani guarda il bucket per cliente deve trovarcele tutte, non
       // solo quelle arrivate dall'app.
-      const nuovo = `${cliente.id}/${crypto.randomUUID()}.${estensione(a.content_type)}`;
+      // L'estensione e' quella che il file ha gia': l'ha decisa parcheggia()
+      // guardando il tipo, e la intestazione MIME della mail puo' mancare.
+      const ext = (vecchio.split('.').pop() || '').toLowerCase() || estensione(a.content_type);
+      const nuovo = `${cliente.id}/${crypto.randomUUID()}.${ext}`;
       const mv = await sb.storage.from('expense-receipts').move(vecchio, nuovo);
       if (mv.error) throw new Error('storage: ' + mv.error.message);
       a.path = nuovo;
 
-      const ai = await leggiRicevuta(bytes, a.content_type || 'application/pdf');
+      const ai = await leggiRicevuta(bytes, a.content_type || (ext === 'pdf' ? 'application/pdf' : 'image/jpeg'));
       const data = ai?.date && /^\d{4}-\d{2}-\d{2}$/.test(ai.date) ? ai.date : null;
       const taxInvoice = ai?.is_tax_invoice === true;
       const trn = (ai?.supplier_trn || '').toString().replace(/\D/g, '') || null;
