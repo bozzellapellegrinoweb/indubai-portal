@@ -34,7 +34,7 @@
     senior:       ['index','tasks','pipeline','clients','proposte','testamento','zoho-setup','zoho-vat','onboarding','statements',
                    'payments','reconciliation','expenses','bilanci','ferie','vat','corp-tax','affinitas',
                    'vat-partner','pw','documents','search','news','notifiche','broadcast','bacheca','chiedi','brain'],
-    junior:       ['index','tasks','pipeline','clients','testamento','zoho-setup','zoho-vat','onboarding','statements','reconciliation','expenses','ferie','vat','corp-tax','affinitas','vat-partner','pw','documents','search','news','notifiche','reports','lead-analytics','chiedi'],
+    junior:       ['index','tasks','pipeline','clients','testamento','zoho-setup','zoho-vat','onboarding','statements','reconciliation','expenses','ferie','vat','corp-tax','affinitas','vat-partner','pw','documents','search','news','notifiche','bacheca','reports','lead-analytics','chiedi'],
     mini_admin:   ['index','tasks','pipeline','clients','proposte','testamento','expenses','documents','search','news','notifiche','broadcast','bacheca','affinitas','vat-partner','pw','chiedi'],
     collaborator: ['index','tasks','pipeline','clients','testamento','expenses','documents','search','news','notifiche','broadcast','bacheca','affinitas','vat-partner','pw','chiedi'],
     // Il commerciale lavora i clienti che gli assegni e le sue task. Niente
