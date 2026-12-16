@@ -235,10 +235,10 @@ Deno.serve(async (req: Request) => {
     to_address: destinatari[0] || null,
     inbound_code: code,
     from_address: mittente || 'sconosciuto',
-    // Il dominio si scrive qui, nella stessa forma in cui lo cerca
-    // trovaCliente(): chi smista puo' scrivere la regola "tutto quello che
-    // arriva da @meta.com e' di questo cliente" senza ricomporlo a mano.
-    from_domain: mittente.includes('@') ? '@' + mittente.split('@')[1] : null,
+    // from_domain NON si scrive: e' una colonna generata
+    // (lower(split_part(from_address,'@',2))), e scriverla fa fallire tutta
+    // la insert. Il dominio arriva quindi senza la chiocciola, e chi lo usa
+    // per una regola deve rimettercela: lo fa patternRegola().
     subject: (mail.subject || '').toString().slice(0, 500) || null,
     received_at: mail.date || new Date().toISOString(),
     client_id: cliente?.id || null,

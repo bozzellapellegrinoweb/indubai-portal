@@ -91,6 +91,12 @@ prova('maiuscole appiattite', 'conti@cliente.ae', reg('mittente', 'Conti@Cliente
 prova('gmail: ripiega sull\'indirizzo', 'mario@gmail.com', reg('dominio', 'mario@gmail.com', '@gmail.com'));
 prova('gmail: e lo dice', true, /posta gratuita/.test(patternRegola('dominio', 'mario@gmail.com', '@gmail.com').avviso || ''));
 prova('libero: ripiega anche lui', 'mario@libero.it', reg('dominio', 'mario@libero.it', '@libero.it'));
+// Il dominio come lo da' il database: generato da
+// lower(split_part(from_address,'@',2)), quindi SENZA chiocciola. I pattern di
+// inbox_senders ce l'hanno. Una chiocciola di differenza e la regola per
+// dominio non combacerebbe mai, in silenzio.
+prova('dominio nudo dal database', '@cliente.ae', reg('dominio', 'conti@cliente.ae', 'cliente.ae'));
+prova('gmail nudo: ripiega lo stesso', 'mario@gmail.com', reg('dominio', 'mario@gmail.com', 'gmail.com'));
 prova('mittente sconosciuto: niente regola', null, reg('mittente', '', null));
 prova('dominio sconosciuto: niente regola', null, reg('dominio', '', null));
 

@@ -34,10 +34,16 @@ export function patternRegola(tipo: string, fromAddress: string, fromDomain?: st
   if (tipo !== 'mittente' && tipo !== 'dominio') return { pattern: null, avviso: null };
 
   const indirizzo = (fromAddress || '').trim().toLowerCase();
-  const dominio = (fromDomain || (indirizzo.includes('@') ? '@' + indirizzo.split('@')[1] : '')).trim().toLowerCase();
+  // `expense_inbox.from_domain` e' generata dal database come
+  // lower(split_part(from_address,'@',2)): arriva SENZA chiocciola. I pattern
+  // di inbox_senders invece ce l'hanno, perche' e' cosi' che li cerca
+  // trovaCliente() in spese-inbox. Una chiocciola di differenza e la regola
+  // per dominio non combacerebbe mai, senza che nessuno veda un errore.
+  const nudo = ((fromDomain || (indirizzo.includes('@') ? indirizzo.split('@')[1] : '')) || '')
+    .trim().toLowerCase().replace(/^@/, '');
+  const dominio = nudo ? '@' + nudo : '';
 
   if (tipo === 'dominio') {
-    const nudo = dominio.replace(/^@/, '');
     if (!nudo) return { pattern: null, avviso: 'dominio del mittente sconosciuto: regola non scritta' };
     if (POSTA_GRATUITA.includes(nudo)) {
       if (!indirizzo.includes('@')) return { pattern: null, avviso: 'mittente sconosciuto: regola non scritta' };

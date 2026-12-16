@@ -521,7 +521,7 @@ function codaHTML(r) {
     { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const opzioni = (clientiElenco || []).map(c =>
     `<option value="${esc(c.id)}">${esc(c.company_name)}${c.is_active === false ? ' — non attivo' : ''}</option>`).join('');
-  const dominio = r.from_domain || '';
+  const dominio = r.from_domain ? '@' + String(r.from_domain).replace(/^@/, '') : '';
 
   const file = alleg.map((a, i) => a.path
     ? `<div class="coda-file" id="file-${r.id}-${i}" title="${esc(a.filename || '')}"><div class="ph">${esc((a.filename || 'allegato').slice(0, 24))}</div></div>`
