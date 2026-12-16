@@ -36,7 +36,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import PostalMime from 'https://esm.sh/postal-mime@4.2.1';
 import {
-  allegatiUtili, codiceDaIndirizzo, indirizzoNostro,
+  allegatiUtili, clienteDaAnagrafica, codiceDaIndirizzo, indirizzoNostro,
   sha256Hex, soloIndirizzo, ugualiACostante,
 } from './logica.ts';
 import { leggiRicevuta } from '../_shared/spese/ricevuta.ts';
@@ -72,6 +72,20 @@ async function trovaCliente(sb: any, destinatari: string[], mittente: string) {
     const { data } = await sb.from('clients')
       .select('id, company_name, zoho_org_id').eq('id', scelta.client_id).limit(1);
     if (data?.[0]) return { client: data[0], reason: 'mittente', code: null };
+  }
+
+  // 3) L'email in anagrafica. Una regola su inbox_senders e' una decisione che
+  //    qualcuno ha preso smistando; questa no, e' un dato che abbiamo gia'. Sta
+  //    dopo le regole proprio per questo: se una persona ha deciso altrimenti,
+  //    la sua decisione vale piu' della scheda.
+  const ind = soloIndirizzo(mittente);
+  if (ind.includes('@')) {
+    const { data: candidati } = await sb.from('clients')
+      .select('id, company_name, zoho_org_id, email').ilike('email', ind).limit(20);
+    const esatti = (candidati || []).filter(
+      (c: any) => String(c.email || '').trim().toLowerCase() === ind);
+    const { client: daScheda } = clienteDaAnagrafica(ind, esatti);
+    if (daScheda) return { client: daScheda, reason: 'anagrafica', code: null };
   }
 
   return { client: null, reason: null, code: null };
@@ -116,6 +130,15 @@ async function parcheggia(sb: any, rigaId: string, utili: any[], meta: any[]) {
       if (inventario[a.indice]) {
         inventario[a.indice].path = path;
         inventario[a.indice].bytes = a.bytes.length;
+        // Si legge anche senza sapere di chi e'. Costa una chiamata, e fa la
+        // differenza fra una coda che dice "invoice.pdf, 1077 byte" e una che
+        // dice "AL MANARA TRADING, 400 AED, 14/12": chi smista non deve aprire
+        // niente, e il nome del fornitore e' quello che permette di suggerire
+        // il cliente. Un errore qui non ferma il parcheggio: il file e' gia'
+        // salvo, e senza lettura la tessera mostra solo meno roba.
+        try {
+          inventario[a.indice].letto = await leggiRicevuta(a.bytes, a.mime);
+        } catch (_) { /* si smista lo stesso, a mano */ }
       }
     } catch (e) {
       problemi.push(`${a.filename}: ${(e as Error).message}`);

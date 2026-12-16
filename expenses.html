@@ -70,6 +70,11 @@
     .coda-scelta label { font-size:10px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); display:block; margin-bottom:3px; }
     .coda-scelta select { width:100%; border:1.5px solid var(--border); border-radius:8px; padding:8px 9px; font-size:13px; font-family:inherit; color:var(--text); background:var(--surface); outline:none; }
     .coda-scelta select:focus { border-color:var(--accent); }
+    .coda-letto { font-size:12px; color:var(--text-muted); padding:2px 14px 0; line-height:1.55; }
+    .coda-letto b { color:var(--text); }
+    .coda-indizi { margin:8px 14px 0; padding:8px 10px; border-radius:8px; font-size:12.5px; line-height:1.6;
+      color:var(--text); background:rgba(16,185,129,.08); border:1px solid rgba(16,185,129,.28); }
+    .coda-indizi ul { margin:0; padding-left:16px; }
     .coda-nota { font-size:11.5px; color:var(--text-muted); padding:8px 14px 0; line-height:1.6; }
     .coda-avviso { font-size:12px; color:#b45309; background:#fffbeb; border-top:1px solid #fde68a; padding:8px 14px; }
   </style>
@@ -458,6 +463,50 @@ async function reject(id) {
 // spesa e' una spesa come le altre e torna nella linguetta accanto.
 let coda = [];
 let clientiElenco = null;
+let storicoFornitori = null;   // fornitore -> { client_id: quante volte }
+
+// I nomi dei fornitori arrivano da documenti diversi e non combaciano mai al
+// carattere: "AL MANARA TRADING LLC" e "Al Manara Trading L.L.C." sono lo
+// stesso negozio. Si confronta la forma ridotta.
+function chiaveFornitore(v) {
+  return String(v || '').toLowerCase().replace(/\b(l\.?l\.?c|fz-?llc|fzco|fze|ltd|limited|co|company|trading)\b/g, '')
+    .replace(/[^a-z0-9]+/g, '').slice(0, 40);
+}
+
+// Chi suggerire per questa riga, e perche'. Nessuna di queste e' una
+// decisione: e' quello che il portale sa gia' e che altrimenti chi smista
+// dovrebbe andare a cercare a mano, una scheda per volta.
+function indizi(r) {
+  const out = [];
+  let propone = null;
+  const mitt = String(r.from_address || '').trim().toLowerCase();
+
+  const inScheda = (clientiElenco || []).filter(c =>
+    String(c.email || '').trim().toLowerCase() === mitt && mitt.includes('@'));
+  if (inScheda.length === 1) {
+    propone = inScheda[0].id;
+    out.push(`<b>${esc(mitt)}</b> è l'email in scheda di <b>${esc(inScheda[0].company_name)}</b>`);
+  } else if (inScheda.length > 1) {
+    out.push(`<b>${esc(mitt)}</b> è in scheda a ${inScheda.length} clienti: ${inScheda.map(c => esc(c.company_name)).join(', ')} — per questo non è stata attribuita da sola`);
+  }
+
+  const alleg = Array.isArray(r.attachments) ? r.attachments : [];
+  for (const a of alleg) {
+    const f = a.letto && a.letto.vendor;
+    const conteggi = f ? storicoFornitori?.[chiaveFornitore(f)] : null;
+    if (!conteggi) continue;
+    const ids = Object.keys(conteggi);
+    const nome = id => esc((clientiElenco || []).find(c => c.id === id)?.company_name || 'un cliente');
+    if (ids.length === 1) {
+      if (!propone) propone = ids[0];
+      out.push(`le spese di <b>${esc(f)}</b> sono sempre andate a <b>${nome(ids[0])}</b> (${conteggi[ids[0]]} volte)`);
+    } else {
+      out.push(`<b>${esc(f)}</b> ha già fatturato a ${ids.length} clienti diversi: ${ids.map(nome).join(', ')}`);
+    }
+    break;
+  }
+  return { propone, righe: out };
+}
 const codaCache = {};   // percorso nello storage -> { url, isPdf }
 
 function apriLinguetta(quale, btn) {
@@ -495,8 +544,29 @@ async function loadCoda() {
   // quasi sempre, sarebbero duecento righe scaricate per niente.
   if (coda.length && !clientiElenco) {
     try {
-      clientiElenco = await sb.db.selectAll('clients', { columns: 'id,company_name,is_active', order: 'company_name.asc' });
+      // L'email serve per dire a chi smista PERCHE' il portale non ha saputo
+      // attribuire da solo: quasi sempre e' che quell'indirizzo sta in scheda
+      // a due clienti, e quello si legge solo qui.
+      clientiElenco = await sb.db.selectAll('clients', { columns: 'id,company_name,is_active,email', order: 'company_name.asc' });
     } catch (_) { clientiElenco = []; }
+  }
+  // Dove sono finite le spese di questo fornitore le altre volte. E' il
+  // suggerimento: il nome del fornitore l'abbiamo letto dal documento, e se le
+  // sue fatture sono sempre andate a un cliente solo, quasi certamente e' suo.
+  if (coda.length && !storicoFornitori) {
+    storicoFornitori = {};
+    try {
+      const passate = await sb.db.select('client_expenses', {
+        columns: 'client_id,vendor', filter: 'vendor=not.is.null',
+        order: 'created_at.desc', limit: 2000,
+      });
+      for (const s of (passate || [])) {
+        const k = chiaveFornitore(s.vendor);
+        if (!k || !s.client_id) continue;
+        (storicoFornitori[k] = storicoFornitori[k] || {})[s.client_id] =
+          (storicoFornitori[k][s.client_id] || 0) + 1;
+      }
+    } catch (_) { /* senza storico si smista come prima */ }
   }
   renderCoda();
   aggiornaIntestazione();
@@ -519,8 +589,22 @@ function codaHTML(r) {
   const conFile = alleg.filter(a => a.path).length;
   const quando = new Date(r.received_at).toLocaleString('it-IT',
     { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const { propone, righe } = indizi(r);
   const opzioni = (clientiElenco || []).map(c =>
-    `<option value="${esc(c.id)}">${esc(c.company_name)}${c.is_active === false ? ' — non attivo' : ''}</option>`).join('');
+    `<option value="${esc(c.id)}"${c.id === propone ? ' selected' : ''}>${esc(c.company_name)}${c.is_active === false ? ' — non attivo' : ''}</option>`).join('');
+
+  // Che cosa c'e' scritto nel documento, letto all'arrivo e non adesso: chi
+  // smista deve poter decidere senza aprire niente.
+  const letto = alleg.filter(a => a.letto && (a.letto.vendor || a.letto.amount != null)).map(a => {
+    const d = a.letto;
+    const pezzi = [
+      d.vendor ? `<b>${esc(d.vendor)}</b>` : null,
+      (d.amount != null) ? esc(`${d.amount} ${d.currency || 'AED'}`) : null,
+      (d.date || d.expense_date) ? esc(new Date(d.date || d.expense_date).toLocaleDateString('it-IT')) : null,
+      d.invoice_number ? esc('n. ' + d.invoice_number) : null,
+    ].filter(Boolean);
+    return pezzi.length ? `<div class="coda-letto">${pezzi.join(' · ')}</div>` : '';
+  }).join('');
   const dominio = r.from_domain ? '@' + String(r.from_domain).replace(/^@/, '') : '';
 
   const file = alleg.map((a, i) => a.path
@@ -532,7 +616,7 @@ function codaHTML(r) {
     <div class="coda-scelta">
       <div>
         <label>Di chi è questa spesa</label>
-        <select id="k-cliente-${r.id}"><option value="">Scegli il cliente…</option>${opzioni}</select>
+        <select id="k-cliente-${r.id}"><option value=""${propone ? '' : ' selected'}>Scegli il cliente…</option>${opzioni}</select>
       </div>
       <div>
         <label>La prossima volta</label>
@@ -555,6 +639,8 @@ function codaHTML(r) {
       </div>
       <div class="coda-files">${file}</div>
     </div>
+    ${letto}
+    ${righe.length ? `<div class="coda-indizi"><ul>${righe.map(x => `<li>${x}</li>`).join('')}</ul></div>` : ''}
     ${r.error_msg ? `<div class="coda-avviso">${esc(r.error_msg)}</div>` : ''}
     ${scelta}
     <div class="exp-msg" id="k-msg-${r.id}"></div>
