@@ -17,3 +17,9 @@ verify_jwt = false
 # link + numero registrato + codice (vedi la function).
 [functions.proposal-public]
 verify_jwt = false
+
+# Lo chiama Resend quando arriva una mail su spese.indubai.it: non ha un JWT
+# Supabase da esibire. Al posto del JWT c'e' la firma Standard Webhooks,
+# verificata dentro la funzione, che rifiuta tutto se il segreto manca.
+[functions.spese-inbox]
+verify_jwt = false
