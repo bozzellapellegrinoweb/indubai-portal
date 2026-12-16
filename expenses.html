@@ -46,6 +46,32 @@
     .tax-badge.no { background:rgba(120,120,120,.16); color:var(--text-muted); }
     .lightbox { position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:center; justify-content:center; z-index:1000; padding:20px; }
     .lightbox img { max-width:100%; max-height:100%; border-radius:8px; }
+    /* Linguette: stesse classi della scheda cliente, cosi' si somigliano. */
+    .tab-bar { display:flex; gap:4px; margin-bottom:18px; background:var(--surface2); padding:4px; border-radius:10px; }
+    .tab { padding:8px 16px; border-radius:8px; border:none; background:transparent; cursor:pointer; font-size:13px; font-weight:600; color:var(--text-muted); font-family:inherit; transition:all .15s; }
+    .tab.active { background:var(--surface); color:var(--primary); box-shadow:0 1px 4px rgba(0,0,0,.1); }
+    .tab-panel { display:none; } .tab-panel.active { display:block; }
+    .tab-n { display:inline-block; min-width:17px; padding:1px 6px; margin-left:5px; border-radius:20px; font-size:11px; font-weight:800; background:var(--surface2); color:var(--text-muted); }
+    .tab.active .tab-n { background:var(--surface2); }
+    .tab-n.urg { background:#fee2e2; color:#b91c1c; }
+    .tab-n:empty { display:none; }
+    .coda-card { background:var(--surface); border:1px solid var(--border); border-radius:14px; overflow:hidden; margin-bottom:14px; }
+    .coda-top { display:flex; gap:16px; padding:14px; flex-wrap:wrap; }
+    .coda-mail { flex:1; min-width:230px; }
+    .coda-sub { font-weight:800; font-size:14px; color:var(--text); }
+    .coda-meta { font-size:12px; color:var(--text-muted); margin-top:4px; line-height:1.7; word-break:break-word; }
+    .coda-meta b { color:var(--text); font-weight:700; }
+    .coda-files { display:flex; gap:8px; flex-wrap:wrap; }
+    .coda-file { width:92px; height:116px; border-radius:9px; background:var(--surface2); border:1px solid var(--border); display:flex; align-items:center; justify-content:center; overflow:hidden; cursor:pointer; }
+    .coda-file img { width:100%; height:100%; object-fit:cover; }
+    .coda-file .ph { font-size:11px; color:var(--text-muted); text-align:center; padding:6px; line-height:1.4; }
+    .coda-scelta { display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; padding:0 14px 4px; }
+    .coda-scelta > div { flex:1; min-width:170px; }
+    .coda-scelta label { font-size:10px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); display:block; margin-bottom:3px; }
+    .coda-scelta select { width:100%; border:1.5px solid var(--border); border-radius:8px; padding:8px 9px; font-size:13px; font-family:inherit; color:var(--text); background:var(--surface); outline:none; }
+    .coda-scelta select:focus { border-color:var(--accent); }
+    .coda-nota { font-size:11.5px; color:var(--text-muted); padding:8px 14px 0; line-height:1.6; }
+    .coda-avviso { font-size:12px; color:#b45309; background:#fffbeb; border-top:1px solid #fde68a; padding:8px 14px; }
   </style>
 </head>
 <body>
@@ -53,7 +79,7 @@
   <div class="main-content">
     <div class="topbar">
       <div>
-        <div class="topbar-title">Spese da approvare</div>
+        <div class="topbar-title">Spese</div>
         <div class="topbar-subtitle" id="sub">Caricamento...</div>
       </div>
       <div class="toolbar">
@@ -61,6 +87,11 @@
       </div>
     </div>
     <div class="page-content">
+      <div class="tab-bar">
+        <button class="tab active" onclick="apriLinguetta('spese',this)">Da approvare <span class="tab-n" id="n-spese"></span></button>
+        <button class="tab" onclick="apriLinguetta('coda',this)">Posta da smistare <span class="tab-n" id="n-coda"></span></button>
+      </div>
+      <div class="tab-panel active" id="tab-spese">
       <div class="exp-filters" id="filters" style="display:none">
         <select id="f-client" class="exp-filter-ctl"><option value="">Tutti i clienti</option></select>
         <div class="exp-search">
@@ -69,6 +100,10 @@
         <div class="exp-summary" id="summary"></div>
       </div>
       <div id="list"><div class="card" style="padding:40px"><div class="spinner"></div></div></div>
+      </div>
+      <div class="tab-panel" id="tab-coda">
+        <div id="coda"><div class="card" style="padding:40px"><div class="spinner"></div></div></div>
+      </div>
     </div>
   </div>
 </div>
