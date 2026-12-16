@@ -56,6 +56,49 @@ export function indirizzoNostro(addr: string): boolean {
   return local === 'invoice' || /^invoice-[a-f0-9]{4,32}$/.test(local);
 }
 
+/**
+ * Il dominio dello studio. Un indirizzo @indubai.it scritto nella scheda di un
+ * cliente e' un collega che segue quella pratica, non il cliente: oggi
+ * bianca@indubai.it sta nella scheda di due clienti diversi. Se Bianca inoltra
+ * una ricevuta, non e' "la ricevuta di quei due clienti".
+ */
+export const DOMINIO_STUDIO = 'indubai.it';
+
+/**
+ * Il cliente ricavato dall'anagrafica: se a scrivere e' il cliente dal suo
+ * indirizzo, di chi sia la spesa lo sappiamo gia', e' in scheda. Senza questo
+ * passaggio la coda da smistare si riempie di mail a cui una persona deve
+ * rispondere guardando la stessa email che il portale aveva davanti.
+ *
+ * Due casi in cui NON si attribuisce, e sono il motivo per cui questa
+ * decisione sta qui invece che dentro la query:
+ *
+ * - l'indirizzo e' dello studio: vedi DOMINIO_STUDIO;
+ * - lo stesso indirizzo sta nella scheda di piu' clienti. Scegliere "il primo"
+ *   vorrebbe dire mettere una spesa nei libri sbagliati in silenzio, che e'
+ *   l'unico errore di questa catena che non si vede: la coda, invece, si vede.
+ *
+ * `trovati` sono i clienti la cui email combacia ESATTAMENTE col mittente. Il
+ * confronto esatto lo fa chi chiama, perche' ilike su PostgREST tratta `_`
+ * come un carattere qualunque e mario_rossi@ pescherebbe anche marioxrossi@.
+ */
+export function clienteDaAnagrafica(
+  mittente: string,
+  trovati: { id: string; company_name?: string }[],
+): { client: any | null; motivo: string | null } {
+  const ind = (mittente || '').trim().toLowerCase();
+  if (!ind.includes('@')) return { client: null, motivo: null };
+  if (ind.split('@')[1] === DOMINIO_STUDIO) {
+    return { client: null, motivo: `${ind} e' un indirizzo dello studio, non di un cliente` };
+  }
+  if (!trovati || trovati.length === 0) return { client: null, motivo: null };
+  if (trovati.length > 1) {
+    const nomi = trovati.map((c) => c.company_name || c.id).join(', ');
+    return { client: null, motivo: `questo indirizzo e' in scheda a piu' clienti (${nomi})` };
+  }
+  return { client: trovati[0], motivo: null };
+}
+
 export function soloIndirizzo(s: string): string {
   const m = (s || '').match(/<([^>]+)>/);
   return (m ? m[1] : s || '').trim().toLowerCase();

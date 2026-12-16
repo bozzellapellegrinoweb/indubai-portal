@@ -15,7 +15,7 @@
 //
 //   node supabase/functions/spese-inbox/prova.mjs
 
-import { allegatiUtili, codiceDaIndirizzo, indirizzoNostro, soloIndirizzo, ugualiACostante } from './logica.ts';
+import { allegatiUtili, clienteDaAnagrafica, codiceDaIndirizzo, indirizzoNostro, soloIndirizzo, ugualiACostante } from './logica.ts';
 import { patternRegola } from '../_shared/spese/regole.ts';
 
 const casi = [];
@@ -101,6 +101,26 @@ prova('mittente sconosciuto: niente regola', null, reg('mittente', '', null));
 prova('dominio sconosciuto: niente regola', null, reg('dominio', '', null));
 
 let fallite = 0;
+// ── Il cliente ricavato dall'anagrafica ───────────────────────────────────
+// Due casi devono dire di no, e sono il punto di tutta la funzione: dire di si'
+// li' vuol dire mettere una spesa nei libri di un altro, in silenzio.
+const ana = (da, trovati) => clienteDaAnagrafica(da, trovati)?.client?.id ?? null;
+const UNO = { id: 'c1', company_name: 'Alfa FZCO' };
+const DUE = { id: 'c2', company_name: 'Beta LLC' };
+
+prova("l'email in scheda attribuisce", 'c1', ana('mario@alfa.ae', [UNO]));
+prova('gmail in scheda vale lo stesso', 'c1', ana('mario@gmail.com', [UNO]));
+prova('due clienti con lo stesso indirizzo: nessuno', null, ana('conti@studio.it', [UNO, DUE]));
+prova('indirizzo dello studio: mai', null, ana('bianca@indubai.it', [UNO]));
+prova('indirizzo dello studio anche se solo', null, ana('bianca@indubai.it', [DUE]));
+prova('nessun cliente con quell\'email', null, ana('ignoto@qualcosa.ae', []));
+prova('mittente senza chiocciola', null, ana('sconosciuto', [UNO]));
+prova('maiuscole e spazi non contano', 'c1', ana('  Mario@Alfa.AE  ', [UNO]));
+prova('il motivo dice perche\' non si attribuisce',
+  true, /piu. clienti/.test(clienteDaAnagrafica('conti@studio.it', [UNO, DUE]).motivo || ''));
+prova('senza clienti non c\'e\' niente da spiegare',
+  null, clienteDaAnagrafica('ignoto@qualcosa.ae', []).motivo);
+
 for (const [nome, ok, atteso, ottenuto] of casi) {
   if (!ok) fallite++;
   console.log(`${ok ? 'OK  ' : 'FAIL'}  ${nome}` + (ok ? '' : `: atteso ${JSON.stringify(atteso)}, ottenuto ${JSON.stringify(ottenuto)}`));
