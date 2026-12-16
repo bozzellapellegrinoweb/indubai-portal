@@ -115,6 +115,7 @@
 <script>
 const SB = window.ENV_SUPABASE_URL, AK = window.ENV_SUPABASE_ANON_KEY;
 const FN = SB + '/functions/v1/expense-zoho';
+const FN_CODA = SB + '/functions/v1/spese-coda';
 const CARD_LABELS = { wio:'Wio', mashreq:'Mashreq', stripe:'Stripe', paypal:'PayPal', payoneer:'Payoneer', hubpay:'HubPay', credium:'Credium', ziina:'Ziina', mamo:'Mamo' };
 let items = [];
 let fClient = '';   // client_id selezionato
@@ -164,7 +165,7 @@ function filtered() {
 
 function render() {
   document.getElementById('filters').style.display = items.length ? 'flex' : 'none';
-  document.getElementById('sub').textContent = `${items.length} spese in attesa`;
+  aggiornaIntestazione();
   if (!items.length) {
     document.getElementById('list').innerHTML = `<div class="empty-state" style="padding:60px 20px"><h3>Nessuna spesa in attesa</h3><p style="color:var(--text-muted)">Le spese caricate dai clienti compaiono qui.</p></div>`;
     document.getElementById('summary').textContent = '';
@@ -448,11 +449,217 @@ async function reject(id) {
   } catch(e){ alert('Errore: '+e.message); }
 }
 
-document.getElementById('btn-reload').addEventListener('click', load);
+
+// ── Posta da smistare ──────────────────────────────────────────────────────
+// La seconda linguetta. Qui stanno le mail arrivate su spese.indubai.it di cui
+// spese-inbox non ha saputo dire il cliente: nessun codice nell'indirizzo e
+// nessuna regola sul mittente. Il documento pero' c'e' gia', messo da parte in
+// `_coda/<riga>/`: chi smista lo guarda e dice di chi e'. Da li' in poi la
+// spesa e' una spesa come le altre e torna nella linguetta accanto.
+let coda = [];
+let clientiElenco = null;
+const codaCache = {};   // percorso nello storage -> { url, isPdf }
+
+function apriLinguetta(quale, btn) {
+  document.querySelectorAll('.tab-bar .tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('tab-spese').classList.toggle('active', quale === 'spese');
+  document.getElementById('tab-coda').classList.toggle('active', quale === 'coda');
+}
+
+// Un titolo solo per due liste: chi apre la pagina deve vedere subito se c'e'
+// qualcosa che lo aspetta nell'altra linguetta, senza doverci cliccare sopra.
+function aggiornaIntestazione() {
+  const a = items.length, c = coda.length;
+  document.getElementById('sub').textContent =
+    `${a} spes${a === 1 ? 'a' : 'e'} da approvare` + (c ? ` · ${c} mail da smistare` : '');
+  document.getElementById('n-spese').textContent = a || '';
+  const nc = document.getElementById('n-coda');
+  nc.textContent = c || '';
+  nc.classList.toggle('urg', c > 0);
+}
+
+async function caricaTutto() { await Promise.all([load(), loadCoda()]); }
+
+async function loadCoda() {
+  try {
+    coda = await sb.db.select('expense_inbox', {
+      filter: 'status=eq.da_smistare',
+      order: 'received_at.desc',
+    });
+  } catch (e) {
+    document.getElementById('coda').innerHTML = `<div class="alert alert-danger" style="margin:16px">${esc(e.message)}</div>`;
+    return;
+  }
+  // L'elenco dei clienti si chiede solo se serve davvero: a coda vuota, che e'
+  // quasi sempre, sarebbero duecento righe scaricate per niente.
+  if (coda.length && !clientiElenco) {
+    try {
+      clientiElenco = await sb.db.selectAll('clients', { columns: 'id,company_name,is_active', order: 'company_name.asc' });
+    } catch (_) { clientiElenco = []; }
+  }
+  renderCoda();
+  aggiornaIntestazione();
+}
+
+function renderCoda() {
+  const box = document.getElementById('coda');
+  if (!coda.length) {
+    box.innerHTML = `<div class="empty-state" style="padding:60px 20px"><h3>Niente da smistare</h3>
+      <p style="color:var(--text-muted);max-width:520px;margin:0 auto">Qui finiscono le mail arrivate su <b>spese.indubai.it</b> di cui non si capisce il cliente:
+      senza codice nell'indirizzo e senza una regola sul mittente. Ogni volta che ne smisti una a mano, la regola che scrivi evita la prossima.</p></div>`;
+    return;
+  }
+  box.innerHTML = coda.map(codaHTML).join('');
+  coda.forEach(r => (r.attachments || []).forEach((a, i) => { if (a.path) anteprima(r.id, i, a); }));
+}
+
+function codaHTML(r) {
+  const alleg = Array.isArray(r.attachments) ? r.attachments : [];
+  const conFile = alleg.filter(a => a.path).length;
+  const quando = new Date(r.received_at).toLocaleString('it-IT',
+    { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const opzioni = (clientiElenco || []).map(c =>
+    `<option value="${esc(c.id)}">${esc(c.company_name)}${c.is_active === false ? ' — non attivo' : ''}</option>`).join('');
+  const dominio = r.from_domain || '';
+
+  const file = alleg.map((a, i) => a.path
+    ? `<div class="coda-file" id="file-${r.id}-${i}" title="${esc(a.filename || '')}"><div class="ph">${esc((a.filename || 'allegato').slice(0, 24))}</div></div>`
+    : `<div class="coda-file" style="cursor:default"><div class="ph" style="opacity:.5">${esc((a.filename || 'allegato').slice(0, 24))}<br>non conservato</div></div>`
+  ).join('');
+
+  const scelta = conFile ? `
+    <div class="coda-scelta">
+      <div>
+        <label>Di chi è questa spesa</label>
+        <select id="k-cliente-${r.id}"><option value="">Scegli il cliente…</option>${opzioni}</select>
+      </div>
+      <div>
+        <label>La prossima volta</label>
+        <select id="k-regola-${r.id}">
+          <option value="">Non ricordare</option>
+          <option value="mittente">Ricorda ${esc(r.from_address)}</option>
+          ${dominio ? `<option value="dominio">Ricorda tutto ${esc(dominio)}</option>` : ''}
+        </select>
+      </div>
+    </div>
+    <div class="coda-nota">Ricorda il mittente solo se a scrivere è il cliente. Se è il fornitore — <b>noreply@meta.com</b> manda la stessa fattura per venti clienti — la regola metterebbe nei libri di uno solo anche le spese di tutti gli altri, e in silenzio.</div>`
+    : `<div class="coda-nota">Di questa mail non è stato conservato nessun documento: non c'è niente da registrare, si può solo toglierla dalla coda.</div>`;
+
+  return `
+  <div class="coda-card" id="coda-${r.id}">
+    <div class="coda-top">
+      <div class="coda-mail">
+        <div class="coda-sub">${esc(r.subject || '(senza oggetto)')}</div>
+        <div class="coda-meta">Da <b>${esc(r.from_address)}</b><br>a ${esc(r.to_address || '—')} · ${esc(quando)}</div>
+      </div>
+      <div class="coda-files">${file}</div>
+    </div>
+    ${r.error_msg ? `<div class="coda-avviso">${esc(r.error_msg)}</div>` : ''}
+    ${scelta}
+    <div class="exp-msg" id="k-msg-${r.id}"></div>
+    <div class="exp-actions">
+      <button class="btn btn-ghost" onclick="scarta('${r.id}')">Scarta</button>
+      ${conFile ? `<button class="btn btn-accent" id="k-ok-${r.id}" onclick="assegna('${r.id}')">Assegna e crea la spesa</button>` : ''}
+    </div>
+  </div>`;
+}
+
+// Stessa strada dell'anteprima degli scontrini: il bucket e' privato, il file
+// si scarica col token di chi sta guardando.
+async function anteprima(rigaId, i, a) {
+  const box = document.getElementById(`file-${rigaId}-${i}`);
+  if (!box) return;
+  const dipingi = (c) => {
+    box.dataset.url = c.url;
+    if (c.isPdf) {
+      box.innerHTML = '<div class="ph">📄 PDF<br>tocca per aprire</div>';
+      box.onclick = () => window.open(c.url, '_blank');
+    } else {
+      box.innerHTML = `<img src="${c.url}">`;
+      box.onclick = () => {
+        document.getElementById('lightbox-img').src = c.url;
+        document.getElementById('lightbox').style.display = 'flex';
+      };
+    }
+  };
+  if (codaCache[a.path]) { dipingi(codaCache[a.path]); return; }
+  try {
+    const tok = sb.getSession()?.access_token || AK;
+    const r = await fetch(`${SB}/storage/v1/object/authenticated/expense-receipts/${a.path}`, {
+      headers: { apikey: AK, Authorization: 'Bearer ' + tok },
+    });
+    if (!r.ok) throw new Error('no');
+    const blob = await r.blob();
+    if ((a.content_type || '').includes('pdf')) {
+      codaCache[a.path] = { url: URL.createObjectURL(blob), isPdf: true };
+    } else {
+      const dataUrl = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
+      codaCache[a.path] = { url: dataUrl, isPdf: false };
+    }
+    dipingi(codaCache[a.path]);
+  } catch (_) {
+    box.innerHTML = '<div class="ph">Anteprima<br>non disponibile</div>';
+  }
+}
+
+async function assegna(id) {
+  const cliente = document.getElementById('k-cliente-' + id)?.value || '';
+  const regola  = document.getElementById('k-regola-' + id)?.value || '';
+  const msg = document.getElementById('k-msg-' + id);
+  if (!cliente) { msg.className = 'exp-msg err'; msg.textContent = 'Scegli prima il cliente.'; return; }
+  const btn = document.getElementById('k-ok-' + id);
+  btn.disabled = true; btn.textContent = 'Leggo il documento…';
+  msg.className = 'exp-msg'; msg.textContent = '';
+  try {
+    const tok = sb.getSession()?.access_token || AK;
+    const r = await fetch(FN_CODA, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+      body: JSON.stringify({ azione: 'assegna', riga: id, client_id: cliente, regola }),
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error === 'nessuna_spesa_creata' ? (d.dettagli || []).join(' | ') : (d.error || 'riprova'));
+    const n = d.spese.length;
+    msg.className = 'exp-msg ok';
+    msg.textContent = `✓ ${n} spes${n === 1 ? 'a' : 'e'} in attesa per ${d.cliente}`
+      + (d.regola ? ` · d'ora in poi ${d.regola} va qui da solo` : '')
+      + ((d.avvisi && d.avvisi.length) ? ' · ' + d.avvisi.join(' · ') : '');
+    // Un attimo per leggere il messaggio, poi la riga sparisce dalla coda e la
+    // spesa compare nell'altra linguetta, dove si approva.
+    setTimeout(() => { coda = coda.filter(x => x.id !== id); renderCoda(); load(); }, 1600);
+  } catch (e) {
+    msg.className = 'exp-msg err'; msg.textContent = 'Errore: ' + e.message;
+    btn.disabled = false; btn.textContent = 'Assegna e crea la spesa';
+  }
+}
+
+async function scarta(id) {
+  if (!confirm('Togliere questa mail dalla coda? I documenti conservati vengono cancellati.')) return;
+  const msg = document.getElementById('k-msg-' + id);
+  msg.className = 'exp-msg'; msg.textContent = 'Cancello…';
+  try {
+    const tok = sb.getSession()?.access_token || AK;
+    const r = await fetch(FN_CODA, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+      body: JSON.stringify({ azione: 'scarta', riga: id }),
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || 'riprova');
+    coda = coda.filter(x => x.id !== id);
+    renderCoda();
+    aggiornaIntestazione();
+  } catch (e) {
+    msg.className = 'exp-msg err'; msg.textContent = 'Errore: ' + e.message;
+  }
+}
+
+document.getElementById('btn-reload').addEventListener('click', caricaTutto);
 document.getElementById('f-client').addEventListener('change', (e)=>{ fClient = e.target.value; render(); });
 document.getElementById('f-search').addEventListener('input', (e)=>{ fSearch = e.target.value; render(); });
-load();
-window.addEventListener('pageshow', (e)=>{ if(e.persisted) load(); });
+caricaTutto();
+window.addEventListener('pageshow', (e)=>{ if(e.persisted) caricaTutto(); });
 </script>
 </body>
 </html>
