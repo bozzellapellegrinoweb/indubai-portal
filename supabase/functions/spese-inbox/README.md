@@ -13,6 +13,13 @@ cliente / fornitore
                        ├─ li legge con Claude (stesso prompt di client-expense)
                        └─ crea la spesa in client_expenses, status 'pending'
                             └─ expenses.html: la stessa coda di sempre
+
+    cliente sconosciuto?
+       └─ i file si mettono da parte in _coda/<riga>/
+            └─ expenses.html, linguetta «Posta da smistare»
+                 └─ spese-coda: una persona dice di chi e'
+                      ├─ sposta il file in <cliente>/ e crea la spesa
+                      └─ se vuole, scrive la regola sul mittente
 ```
 
 L'MX sta sul **sottodominio**. L'MX di `indubai.it` resta su Aruba e non si
@@ -99,19 +106,60 @@ spesso in quel campo, il trattino lo accettano tutti. E niente nome del cliente
 nell'indirizzo: sulla fattura di un fornitore quel nome lo leggono tutti quelli
 che la toccano.
 
+## Quando il cliente non si sa
+
+Il documento non si butta: gli allegati che contano finiscono in
+`expense-receipts/_coda/<riga>/`, e il percorso si scrive sulla riga del suo
+allegato in `expense_inbox.attachments`. Senza questo passaggio la coda da
+smistare sarebbe un elenco di nomi di file senza i file, e chi smista
+dovrebbe comunque andare a cercare la mail: il punto della coda e' che il
+documento ci sia gia'.
+
+C'e' un tetto, `CODA_MAX = 300` righe da smistare, oltre il quale gli allegati
+non si conservano piu' e la riga lo dice. Non e' prudenza astratta:
+`invoice@spese.indubai.it` lo conosce chiunque lo riceva, e senza un limite
+basta ripetere l'invio per riempire il bucket un PDF alla volta.
+
+Si smista dal portale, in **expenses.html**, linguetta «Posta da smistare».
+Non e' una pagina nuova e non ha un permesso suo: e' la stessa pagina dove lo
+staff approva le spese, con lo stesso id `expenses`. Cosi' chi gia' lavora li'
+trova il lavoro dove sta, e il documento smistato ricompare nella linguetta
+accanto come una spesa qualsiasi — nessuna schermata nuova, nessun processo
+nuovo.
+
+Il tasto chiama `spese-coda`, che sposta il file nella cartella del cliente,
+lo legge con Claude e crea la spesa in attesa. Il permesso non e' un elenco di
+ruoli copiato nella funzione: la riga si legge con il token di chi ha premuto,
+e se la policy `staff smista expense_inbox` non gliela mostra la risposta e'
+la stessa che per una riga inventata. Vale anche per il cliente a cui si
+assegna, cercato con lo stesso token.
+
 ## Quando la coda si svuota da sola
 
-`inbox_senders` e' la memoria: smistando a mano un messaggio, il portale scrive
+`inbox_senders` e' la memoria: smistando a mano un messaggio si puo' scrivere
 la regola mittente → cliente, e il messaggio dopo di quel mittente va da solo.
-Un pattern porta a un cliente solo. Quando lo stesso fornitore fattura a piu'
-clienti — Meta, tipicamente — la regola non esiste: li' serve il codice
-nell'indirizzo, che non sbaglia.
+Un pattern porta a un cliente solo.
+
+La regola **non** e' il predefinito, ed e' voluto: va scritta quando a mandare
+la ricevuta e' il cliente dal suo indirizzo, non quando a mandarla e' il
+fornitore. Meta scrive da `noreply@meta.com` per venti clienti: ricordare quel
+mittente metterebbe nei libri di uno solo anche le spese di tutti gli altri, in
+silenzio e per mesi. Li' serve il codice nell'indirizzo, che non sbaglia.
+
+Per lo stesso motivo la regola **per dominio** e' rifiutata sui domini di posta
+gratuita — `@gmail.com`, `@libero.it` e compagnia — e ripiega sul solo
+indirizzo, dicendolo. Quale pattern scrivere lo decide `patternRegola()` in
+`_shared/spese/regole.ts`, che e' pura apposta per poterla provare senza
+database: una regola sbagliata non da' nessun errore, fa solo danni che si
+scoprono mesi dopo.
 
 ## La prova
 
-`node supabase/functions/spese-inbox/prova.mjs` — ventiquattro casi su `logica.ts`,
-lo stesso file che importa `index.ts`: la guardia, l'attribuzione, il filtro
-degli allegati e quello degli indirizzi. Non serve nessuna dipendenza.
+`node supabase/functions/spese-inbox/prova.mjs` — trentacinque casi sul codice
+vero, gli stessi file che importano le funzioni: la guardia, l'attribuzione, il
+filtro degli allegati, quello degli indirizzi, l'indice dell'allegato (che e'
+quello dell'elenco originale, non del filtrato) e la scelta della regola sul
+mittente. Non serve nessuna dipendenza.
 
 ## L'inviluppo, non le intestazioni
 
@@ -137,9 +185,20 @@ riprovato all'infinito. Rimesse a posto in
 `20261216130000_spese_inbox_grants.sql`. Per ogni tabella nuova: le GRANT
 vanno scritte a mano, nella stessa migrazione.
 
+## Una lettura sola per tutte le strade
+
+Il prompt e il modello con cui si legge una ricevuta stanno in
+`_shared/spese/ricevuta.ts`, non in una copia per funzione. Lo stesso
+documento puo' entrare dall'app del cliente, per email o da una mano che lo
+smista, ma chi approva vede una coda sola: se il prompt diverge, due documenti
+identici producono due letture diverse e chi guarda non sa piu' cosa sta
+confrontando.
+
 ## Cosa manca ancora
 
-- La pagina del portale per smistare la coda e scrivere le regole. Oggi
-  `expense_inbox` si legge solo dal database.
-- `client-expense` usa ancora `claude-haiku-4-5`; qui si usa `claude-haiku-5-5`.
-  Stesso prompt, modello diverso: vanno allineati.
+- `client-expense` ha ancora la sua copia del prompt e usa
+  `claude-haiku-4-5`, mentre qui si usa `claude-haiku-5-5`. Va portata anche
+  lei su `_shared/spese/ricevuta.ts`: e' un rilascio a parte, perche' tocca la
+  strada che i clienti usano ogni giorno.
+- `spese-admin` non sta piu' nel repo (serviva solo a configurare Resend) ma e'
+  ancora pubblicata su Supabase: va cancellata di la'.

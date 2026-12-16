@@ -61,15 +61,9 @@ export function soloIndirizzo(s: string): string {
   return (m ? m[1] : s || '').trim().toLowerCase();
 }
 
-export function base64Di(bytes: Uint8Array): string {
-  // A pezzi: String.fromCharCode su un file intero sfonda lo stack.
-  let s = '';
-  const passo = 0x8000;
-  for (let i = 0; i < bytes.length; i += passo) s += String.fromCharCode(...bytes.subarray(i, i + passo));
-  return btoa(s);
-}
-
 export interface Allegato {
+  /** La posizione nell'elenco di cio' che e' arrivato davvero, non in questo. */
+  indice: number;
   filename: string;
   mime: string;
   disposition: string | null;
@@ -81,10 +75,16 @@ export interface Allegato {
  * sempre il logo nella firma del mittente o un pixel di tracciamento: darle
  * in pasto a Claude costa e produce spese fantasma da scartare a mano. Un PDF
  * invece resta sempre, anche minuscolo: nessuno allega un PDF per decorazione.
+ *
+ * Ogni allegato si porta dietro il suo `indice` nell'elenco originale, perche'
+ * chi lo mette da parte deve poter scrivere il percorso del file sulla riga
+ * giusta di `expense_inbox.attachments`, che e' l'inventario di tutto cio' che
+ * e' arrivato: scartato il logo della firma, le posizioni non coincidono piu'.
  */
 export function allegatiUtili(mail: { attachments?: unknown[] }): Allegato[] {
   return (mail.attachments || [])
-    .map((x: any) => ({
+    .map((x: any, i: number) => ({
+      indice: i,
       filename: x.filename || 'allegato',
       mime: (x.mimeType || '').toLowerCase(),
       disposition: x.disposition || null,

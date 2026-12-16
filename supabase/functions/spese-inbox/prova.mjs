@@ -1,4 +1,4 @@
-// Prova delle parti di spese-inbox che non si possono sbagliare in silenzio.
+// Prova delle parti della posta spese che non si possono sbagliare in silenzio.
 //
 // spese-inbox e' pubblica e scrive in contabilita': la guardia e' un confronto
 // di token, e un confronto rotto si scopre o quando entra chiunque, o quando
@@ -7,11 +7,16 @@
 // altro, e il filtro degli allegati, che se sbaglia trasforma il logo nella
 // firma del mittente in una spesa da scartare a mano.
 //
+// E infine la regola sul mittente che si scrive smistando a mano: quella non
+// da' mai errore quando e' sbagliata, manda solo per mesi le spese di venti
+// clienti nei libri di uno solo.
+//
 // Gira sul codice vero: importa logica.ts, lo stesso file che importa index.ts.
 //
 //   node supabase/functions/spese-inbox/prova.mjs
 
 import { allegatiUtili, codiceDaIndirizzo, indirizzoNostro, soloIndirizzo, ugualiACostante } from './logica.ts';
+import { patternRegola } from '../_shared/spese/regole.ts';
 
 const casi = [];
 const prova = (nome, atteso, ottenuto) =>
@@ -55,11 +60,45 @@ const scelti = allegatiUtili({ attachments: [
 ] }).map((a) => a.filename);
 prova('allegati scelti', ['fattura.pdf', 'scontrino.jpg'], scelti);
 
+// L'indice e' quello dell'elenco ORIGINALE, non di questo: scartato il logo
+// della firma, le posizioni non coincidono piu'. Chi mette da parte i file
+// scrive il percorso su `attachments[indice]`, cioe' l'inventario di tutto
+// quello che e' arrivato: sbagliando indice, il PDF della fattura risulterebbe
+// salvato sulla riga del logo, e nella coda da smistare comparirebbe un
+// allegato senza file accanto a un logo che si puo' aprire.
+const indici = allegatiUtili({ attachments: [
+  finto('fattura.pdf', 'application/pdf', 1),
+  finto('logo.png', 'image/png', 4, 'inline'),
+  finto('scontrino.jpg', 'image/jpeg', 300, 'attachment'),
+] }).map((a) => a.indice);
+prova('l\'indice resta quello di partenza', [0, 2], indici);
+
 const tanti = Array.from({ length: 25 }, (_, i) => finto(`f${i}.pdf`, 'application/pdf', 1));
 prova('mai piu di dieci', 10, allegatiUtili({ attachments: tanti }).length);
 prova('nessun allegato', 0, allegatiUtili({}).length);
 prova('heic fuori: Claude non lo legge', 0, allegatiUtili({ attachments: [finto('IMG_4312.heic', 'image/heic', 2000)] }).length);
 prova('gif fuori: il bucket non lo accetta', 0, allegatiUtili({ attachments: [finto('grande.gif', 'image/gif', 2000)] }).length);
+
+// ── la regola sul mittente (spese-coda) ──
+const reg = (tipo, da, dominio) => patternRegola(tipo, da, dominio).pattern;
+prova('niente scelto, niente scritto', null, reg('', 'conti@cliente.ae', '@cliente.ae'));
+prova('ricorda il mittente', 'conti@cliente.ae', reg('mittente', 'conti@cliente.ae', '@cliente.ae'));
+prova('ricorda il dominio', '@cliente.ae', reg('dominio', 'conti@cliente.ae', '@cliente.ae'));
+prova('dominio ricavato se manca', '@cliente.ae', reg('dominio', 'conti@cliente.ae', null));
+prova('maiuscole appiattite', 'conti@cliente.ae', reg('mittente', 'Conti@Cliente.AE', null));
+// Il caso che conta: su Gmail il dominio non si puo' ricordare, o le ricevute
+// di chiunque scriva da Gmail finirebbero addosso a questo cliente.
+prova('gmail: ripiega sull\'indirizzo', 'mario@gmail.com', reg('dominio', 'mario@gmail.com', '@gmail.com'));
+prova('gmail: e lo dice', true, /posta gratuita/.test(patternRegola('dominio', 'mario@gmail.com', '@gmail.com').avviso || ''));
+prova('libero: ripiega anche lui', 'mario@libero.it', reg('dominio', 'mario@libero.it', '@libero.it'));
+// Il dominio come lo da' il database: generato da
+// lower(split_part(from_address,'@',2)), quindi SENZA chiocciola. I pattern di
+// inbox_senders ce l'hanno. Una chiocciola di differenza e la regola per
+// dominio non combacerebbe mai, in silenzio.
+prova('dominio nudo dal database', '@cliente.ae', reg('dominio', 'conti@cliente.ae', 'cliente.ae'));
+prova('gmail nudo: ripiega lo stesso', 'mario@gmail.com', reg('dominio', 'mario@gmail.com', 'gmail.com'));
+prova('mittente sconosciuto: niente regola', null, reg('mittente', '', null));
+prova('dominio sconosciuto: niente regola', null, reg('dominio', '', null));
 
 let fallite = 0;
 for (const [nome, ok, atteso, ottenuto] of casi) {

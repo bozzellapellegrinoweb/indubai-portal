@@ -36,76 +36,21 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import PostalMime from 'https://esm.sh/postal-mime@4.2.1';
 import {
-  TIPI_BUONI, allegatiUtili, base64Di, codiceDaIndirizzo, indirizzoNostro,
+  allegatiUtili, codiceDaIndirizzo, indirizzoNostro,
   sha256Hex, soloIndirizzo, ugualiACostante,
 } from './logica.ts';
+import { leggiRicevuta } from '../_shared/spese/ricevuta.ts';
 
 const SUPABASE_URL  = Deno.env.get('SUPABASE_URL') || '';
 const SERVICE_KEY   = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-const ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_API_KEY') || '';
 const INBOX_TOKEN   = Deno.env.get('MAIL_INBOX_TOKEN') || '';
 
-const MODELLO = 'claude-haiku-5-5';
 const MAX_BYTE = 15 * 1024 * 1024;          // il tetto del bucket expense-receipts
+const PREFISSO_CODA = '_coda';              // dove aspettano i documenti senza cliente
+const CODA_MAX = 300;                       // oltre, non si conservano piu' allegati
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-}
-
-// ── Lettura della ricevuta ─────────────────────────────────────────────────
-// Stesso prompt di client-expense: le due strade devono produrre la stessa
-// spesa, altrimenti chi approva non sa piu' cosa sta guardando.
-async function leggiRicevuta(base64: string, mime: string) {
-  if (!ANTHROPIC_KEY) return null;
-  const isPdf = mime === 'application/pdf';
-  const source = isPdf
-    ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64 } }
-    : { type: 'image', source: { type: 'base64', media_type: TIPI_BUONI.includes(mime) ? mime : 'image/jpeg', data: base64 } };
-  const prompt = `You are reading a single UAE expense receipt or tax invoice. Return ONLY a JSON object, no other text:
-{
-  "vendor": "actual merchant name",
-  "date": "YYYY-MM-DD",
-  "amount": 0.00,
-  "currency": "AED/EUR/USD/...",
-  "supplier_trn": "",
-  "invoice_number": "",
-  "subtotal": 0.00,
-  "line_items": [{ "description": "", "amount": 0.00, "taxable": false }],
-  "is_tax_invoice": false,
-  "vat_amount": 0.00,
-  "category_guess": ""
-}
-Rules:
-- vendor = the actual shop/restaurant/business (trading name) where the purchase was made, usually the biggest name/logo at the top of the receipt. Do NOT use the payment processor, acquiring bank, POS/terminal descriptor or gateway (ignore names such as Merchant Services, ADCB, Mashreq, Network International, Payment Gateway, POS). If both a processor descriptor and a store name appear, always use the store name.
-- amount = grand total actually paid (numbers only).
-- date in YYYY-MM-DD; if unclear use empty string.
-- subtotal = the net total before VAT exactly as printed (the "Subtotal" line). 0 if the document does not show one.
-- line_items = one entry per product/service row printed on the document, in order, with "amount" = that row's NET line amount as printed. "taxable" = true only for the rows the VAT is charged on; false for rows that are exempt, zero-rated or out of scope (typical for UAE government fees, visa/ID charges and disbursements, where VAT applies only to the agency's own service fee). If the document shows no breakdown, return an empty array rather than guessing.
-- invoice_number = the document number printed by the supplier (Invoice No, Tax Invoice No, Receipt No, Bill No). Keep it exactly as printed, letters and separators included. Empty string if none is printed.
-- supplier_trn = the SUPPLIER's Tax Registration Number: a ~15-digit number, usually labelled TRN, Tax Reg. No, TRN No, or VATIN. Digits only. Empty string if none is printed.
-- is_tax_invoice = true ONLY if BOTH are present: (a) a supplier TRN is printed, AND (b) VAT/tax is evidenced — either an explicit VAT/Tax line, or wording that the total is inclusive of VAT / 5%. The words "Tax Invoice" support this but the TRN is mandatory. A plain sales receipt / slip with no TRN is NOT a tax invoice.
-- vat_amount:
-  - If is_tax_invoice is false -> 0 (do NOT invent VAT).
-  - If a VAT/tax amount is explicitly printed -> that number.
-  - If it is a tax invoice stating the total is inclusive of 5% VAT but no separate line is shown -> amount * 5 / 105, rounded to 2 decimals.
-- category_guess = a short, generic accounting expense category in English that best fits this purchase, chosen from common Zoho Books-style names, e.g.: "Meals and Entertainment", "Fuel/Mileage Expenses", "Travel Expense", "Automobile Expense", "Office Supplies", "Telephone Expense", "Internet Expense", "Rent Expense", "Repairs and Maintenance", "IT and Internet Expenses", "Advertising And Marketing", "Consultant Expense", "Bank Fees and Charges", "Printing and Stationery", "Postage", "Lodging", "Purchase", "Other Expenses". Pick the single closest; empty string only if truly impossible to tell.
-- Return valid JSON only, no markdown.`;
-  try {
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: MODELLO, max_tokens: 2000, messages: [{ role: 'user', content: [source, { type: 'text', text: prompt }] }] }),
-    });
-    if (!r.ok) return null;
-    const d = await r.json();
-    // Sui modelli recenti il ragionamento sta in un blocco a parte: il testo
-    // non e' per forza il primo. brain-salute ha gia' pagato questo scotto.
-    const text = (d?.content || []).filter((b: any) => b?.type === 'text').map((b: any) => b.text).join('\n');
-    const m = text.match(/\{[\s\S]*\}/);
-    return m ? JSON.parse(m[0]) : null;
-  } catch (_) {
-    return null;
-  }
 }
 
 // ── Attribuzione ───────────────────────────────────────────────────────────
@@ -132,6 +77,57 @@ async function trovaCliente(sb: any, destinatari: string[], mittente: string) {
   return { client: null, reason: null, code: null };
 }
 
+// ── Quando il cliente non si sa ───────────────────────────────────────
+/**
+ * Il documento di cui non sappiamo ancora il cliente non si butta: si mette da
+ * parte sotto `_coda/<riga>/`, nello stesso bucket delle altre ricevute, e il
+ * percorso si scrive sulla riga del suo allegato.
+ *
+ * Senza questo passaggio la coda da smistare sarebbe un elenco di nomi di file
+ * senza i file: chi smista leggerebbe "invoice.pdf" da Meta e non avrebbe modo
+ * di sapere di chi e' ne' di quanto, cioe' dovrebbe comunque andare a cercare
+ * la mail. Il punto della coda e' che il documento ci sia gia'.
+ *
+ * Il tetto non e' prudenza astratta: `invoice@spese.indubai.it` lo conosce
+ * chiunque lo riceva, e senza un limite basta ripetere l'invio per riempire il
+ * bucket un PDF alla volta. Oltre il tetto la riga resta in coda, con scritto
+ * perche' il file non c'e'.
+ */
+async function parcheggia(sb: any, rigaId: string, utili: any[], meta: any[]) {
+  const { count } = await sb.from('expense_inbox')
+    .select('id', { count: 'exact', head: true }).eq('status', 'da_smistare');
+  if ((count || 0) > CODA_MAX) {
+    await sb.from('expense_inbox').update({
+      error_msg: `coda piena (${count} messaggi da smistare): allegati non conservati`,
+    }).eq('id', rigaId);
+    return;
+  }
+
+  const inventario = meta.map((m: any) => ({ ...m }));
+  const problemi: string[] = [];
+
+  for (const a of utili) {
+    try {
+      if (a.bytes.length > MAX_BYTE) throw new Error(`troppo grande (${Math.round(a.bytes.length / 1048576)} MB)`);
+      const ext  = a.mime === 'application/pdf' ? 'pdf' : (a.mime.split('/')[1] || 'jpg');
+      const path = `${PREFISSO_CODA}/${rigaId}/${crypto.randomUUID()}.${ext}`;
+      const up = await sb.storage.from('expense-receipts').upload(path, a.bytes, { contentType: a.mime, upsert: false });
+      if (up.error) throw new Error('storage: ' + up.error.message);
+      if (inventario[a.indice]) {
+        inventario[a.indice].path = path;
+        inventario[a.indice].bytes = a.bytes.length;
+      }
+    } catch (e) {
+      problemi.push(`${a.filename}: ${(e as Error).message}`);
+    }
+  }
+
+  await sb.from('expense_inbox').update({
+    attachments: inventario,
+    error_msg: problemi.length ? problemi.join(' | ').slice(0, 1000) : null,
+  }).eq('id', rigaId);
+}
+
 // ── Il lavoro vero, dopo aver gia' risposto al worker ───────────────────────
 async function lavora(sb: any, rigaId: string, utili: any[], cliente: any) {
   const spese: string[] = [];
@@ -145,7 +141,7 @@ async function lavora(sb: any, rigaId: string, utili: any[], cliente: any) {
       const up = await sb.storage.from('expense-receipts').upload(path, a.bytes, { contentType: a.mime, upsert: false });
       if (up.error) throw new Error('storage: ' + up.error.message);
 
-      const ai = await leggiRicevuta(base64Di(a.bytes), a.mime);
+      const ai = await leggiRicevuta(a.bytes, a.mime);
       const data = ai?.date && /^\d{4}-\d{2}-\d{2}$/.test(ai.date) ? ai.date : null;
       const taxInvoice = ai?.is_tax_invoice === true;
       const trn = (ai?.supplier_trn || '').toString().replace(/\D/g, '') || null;
@@ -239,6 +235,10 @@ Deno.serve(async (req: Request) => {
     to_address: destinatari[0] || null,
     inbound_code: code,
     from_address: mittente || 'sconosciuto',
+    // from_domain NON si scrive: e' una colonna generata
+    // (lower(split_part(from_address,'@',2))), e scriverla fa fallire tutta
+    // la insert. Il dominio arriva quindi senza la chiocciola, e chi lo usa
+    // per una regola deve rimettercela: lo fa patternRegola().
     subject: (mail.subject || '').toString().slice(0, 500) || null,
     received_at: mail.date || new Date().toISOString(),
     client_id: cliente?.id || null,
@@ -257,10 +257,21 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, error: ins.error.message }, 500);
   }
 
-  // Senza cliente, o senza allegati, non si tocca niente: il messaggio resta
-  // in coda e lo smista una persona, che cosi' scrive anche la regola per la
-  // prossima volta.
-  if (!cliente || senzaAllegati) return json({ ok: true, in_coda: true, id: ins.data.id });
+  // Senza cliente il messaggio resta in coda e lo smista una persona, che cosi'
+  // scrive anche la regola per la prossima volta. Il documento pero' si
+  // conserva subito: e' l'unica copia che abbiamo, la mail non la teniamo.
+  if (!cliente || senzaAllegati) {
+    if (senzaAllegati) return json({ ok: true, in_coda: true, id: ins.data.id });
+    const messa = parcheggia(sb, ins.data.id, utili, meta).catch(async (e) => {
+      await sb.from('expense_inbox')
+        .update({ error_msg: 'allegati non conservati: ' + (e as Error).message.slice(0, 900) })
+        .eq('id', ins.data.id);
+    });
+    // @ts-ignore EdgeRuntime esiste solo in produzione
+    if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime.waitUntil) EdgeRuntime.waitUntil(messa);
+    else await messa;
+    return json({ ok: true, in_coda: true, id: ins.data.id, da_smistare: utili.length });
+  }
 
   // Il worker aspetta una risposta, non che leggiamo tre PDF: rispondiamo
   // subito e lavoriamo dopo. Se qualcosa si rompe la riga resta con status
