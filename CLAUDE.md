@@ -178,13 +178,57 @@ ai ruoli esistenti nell'agosto 2026 e non conosceva `collaborator` e `smm`.
 Collegare l'interruttore senza allargarlo avrebbe tagliato fuori in silenzio
 due ruoli che il permesso ce l'hanno.
 
-### La porta di send-email è aperta
+### Chi può far partire un'email, e verso chi
 
-`send-email` accetta qualunque token non vuoto: non lo verifica. Con la chiave
-pubblica del progetto — che sta nel codice di ogni pagina — si può far partire
-posta da `noreply@indubai.it` verso qualsiasi indirizzo. Finché resta così,
-non è un presidio: chiuderla tocca tutti i mittenti del portale, quindi va
-fatta in un lavoro suo.
+`send-email` manda posta dal dominio dello studio, quindi chi chiama va
+riconosciuto. Fino al 26 dicembre 2026 non lo era: la funzione controllava che
+il token **ci fosse**, non che fosse valido. La chiave pubblica del progetto è
+un JWT firmato, sta nel codice di ogni pagina ed è pubblica per costruzione,
+quindi chiunque aprisse il portale poteva mandare posta da
+`noreply@indubai.it` a chiunque, con qualunque testo, senza un account.
+Phishing dal dominio vero, con SPF e DKIM in regola.
+
+Oggi i chiamanti sono cinque, e la decisione sta in
+`supabase/functions/send-email/logica.ts`, pura e con la sua prova accanto:
+
+| Chiamante | Come si riconosce | Verso chi |
+|---|---|---|
+| `servizio` | chiave di servizio | chiunque |
+| `token` | segreto nel Vault, nel corpo | chiunque |
+| `staff` | JWT di un profilo interno | chiunque |
+| `cliente` | JWT di cliente o ambassador | solo gli indirizzi di casa |
+| `anonimo` | nient'altro | solo gli eventi delle pagine pubbliche, e il destinatario lo impone la funzione |
+
+Tre cose da non rompere:
+
+1. **Il ruolo si legge dal token, non si chiede a `auth.getUser`.** Si può fare
+   perché la firma la verifica il gateway: un JWT contraffatto che dichiara
+   `authenticated` viene respinto con 401 prima di arrivare alla funzione —
+   provato. `getUser` sarebbe una chiamata di rete in più: se fallisse un
+   momento, un utente vero diventerebbe anonimo e le email smetterebbero senza
+   un errore. Per lo stesso motivo `service_role` si riconosce dal token e non
+   solo dal confronto con la variabile d'ambiente: una rotazione della chiave,
+   o una copia vecchia su Vercel, fermerebbe in silenzio il benvenuto ai
+   clienti, gli ambassador, le ferie e i report.
+2. **Quella lettura vale solo con `verify_jwt = true`.** Per questo
+   `send-email` è scritta per nome in `supabase/config.toml`: con `false`
+   chiunque potrebbe dichiararsi `authenticated` e la guardia non varrebbe
+   niente.
+3. **I trigger del database usano `token_email_valido()`**, che confronta col
+   segreto nel Vault. Il valore non sta in nessuna variabile d'ambiente da
+   tenere allineata, e la funzione non va mai concessa ad `anon` o
+   `authenticated`: il segreto si proverebbe dal browser.
+
+Le chiamate rifiutate finiscono in `email_log` con `status = 'rifiutata'` e
+l'indirizzo che era stato chiesto, così un abuso si vede invece di sparire in
+un log di console.
+
+Una guardia come questa sbaglia in due modi e nessuno dei due dà errore: o
+entra chiunque, e non se ne accorge nessuno finché non arriva una segnalazione
+di phishing; o non entra più nessuno, e le email del portale smettono in
+silenzio. Per questo la decisione è una funzione pura con 35 prove
+(`node supabase/functions/send-email/prova.mjs`), e per questo si prova anche
+dal vivo, con una chiamata vera, prima di considerarla a posto.
 
 ## Prima di aprire un branch
 
