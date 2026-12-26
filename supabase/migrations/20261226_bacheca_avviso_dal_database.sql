@@ -49,10 +49,12 @@ begin
 
   select allowed_pages into v_pagine from role_permissions where role = v_ruolo;
 
-  -- Predefiniti di ROLE_PAGES_DEFAULT: senior, mini_admin e collaborator
-  -- nascono con la Bacheca, junior e commerciale no.
+  -- Predefiniti di ROLE_PAGES_DEFAULT: senior, junior, mini_admin e
+  -- collaborator nascono con la Bacheca, il commerciale no. Il junior ce
+  -- l'ha dal 16 dicembre 2026 ("La bacheca la vede anche il junior"):
+  -- se cambia quell'elenco in js/app.js, cambia anche questo.
   if v_pagine is null then
-    return v_ruolo in ('senior', 'mini_admin', 'collaborator');
+    return v_ruolo in ('senior', 'junior', 'mini_admin', 'collaborator');
   end if;
 
   return 'bacheca' = any(v_pagine);
