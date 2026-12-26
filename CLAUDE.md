@@ -141,8 +141,24 @@ staff». La vecchia versione mandava a chiunque non fosse `client` o
 `ambassador`: il primo commerciale assunto avrebbe ricevuto l'email con un
 link che lo rimbalza fuori dalla pagina.
 
+Lo stesso valeva per le **task**, e si è scoperto lo stesso giorno: le quattro
+email — assegnata, completata, avviso al cliente, commento o menzione — erano
+tutte dentro `tasks.html`. Chi assegnava una task dal tool MCP vedeva comparire
+la notifica in-app dell'assegnatario e credeva di averlo avvisato; l'email non
+partiva. Ora sono `trg_tasks_avvisa` su `tasks` e `trg_task_commento_avvisa`
+su `task_comments`.
+
 Regola generale: se una notifica deve partire da un fatto (una riga nuova, uno
-stato che cambia), il fatto sta nel database e l'avviso anche.
+stato che cambia), il fatto sta nel database e l'avviso anche. Per mandarla c'è
+`email_manda()`, che si fa riconoscere da `send-email` col segreto del Vault:
+un trigger nuovo la chiama e non deve reinventare niente.
+
+Una cosa che il database non sa è **chi ha fatto l'azione**. La pagina
+escludeva se stessa dai destinatari; in SQL c'è `auth.uid()`, che vale quando
+la chiamata porta il token di una persona e non vale col ruolo di servizio,
+cioè dal MCP. Lì non si esclude nessuno, quindi chi assegna dal MCP può
+ricevere il proprio avviso: è il prezzo per non perderli tutti, e si toglie il
+giorno in cui il MCP dirà chi sta scrivendo.
 
 ### Un interruttore che nessuno legge è peggio che nessun interruttore
 
