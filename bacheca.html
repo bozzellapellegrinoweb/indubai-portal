@@ -577,8 +577,9 @@ async function submitPost() {
     await loadPosts();
     ui.showToast('Post pubblicato!', 'success');
 
-    // Notifica tutti gli utenti
-    notifyNewPost(title);
+    // L'email la manda il trigger trg_board_avvisa su board_posts, cosi'
+    // parte anche quando il post arriva da MCP o dall'API. Qui non si
+    // avvisa piu' nessuno: due avvisi per lo stesso post sono due email.
 
   } catch(e) {
     ui.showToast('Errore: ' + e.message, 'error');
@@ -693,31 +694,15 @@ function onCmtKeydown(e) {
 }
 
 // ── Email notifications ────────────────────────────────────────────────────
-async function notifyNewPost(postTitle) {
-  try {
-    const recipients = allUsers.filter(u => u.id !== currentUser?.id);
-    if (!recipients.length) return;
-
-    const authorName = sb.getCurrentProfile()?.full_name || 'Un collaboratore';
-    const html = `
-      <h2 style="margin:0 0 8px;font-size:18px;color:#1a2744">${ui.escapeHtml(postTitle)}</h2>
-      <p style="color:#4b5563;font-size:14px">
-        <strong>${ui.escapeHtml(authorName)}</strong> ha pubblicato un nuovo post nella bacheca.
-      </p>
-      <a href="https://portal.indubai.it/bacheca.html" style="display:inline-block;margin-top:16px;padding:10px 20px;background:#1a2744;color:white;text-decoration:none;border-radius:8px;font-weight:600;font-size:14px">
-        Vai alla bacheca →
-      </a>`;
-    // Invia a ciascuno passando user_id (la edge function recupera l'email da auth.users)
-    await Promise.all(recipients.map(u =>
-      callEdge('send-email', {
-        user_id: u.id,
-        subject: `📌 Nuovo post in Bacheca: ${postTitle}`,
-        html,
-        event_type: 'board_new_post',
-      }).catch(() => {})
-    ));
-  } catch(e) { console.warn('notifyNewPost:', e); }
-}
+//
+// L'avviso del nuovo post non sta piu' qui. Stava, e aveva due difetti: non
+// guardava i permessi (mandava a tutti i profili staff, Bacheca concessa o
+// no) ed esisteva solo nel browser, quindi un post pubblicato da MCP o
+// dall'API non avvisava nessuno. Da dicembre 2026 lo manda il trigger
+// trg_board_avvisa su board_posts, che legge il permesso e l'interruttore
+// di /notifiche-admin. Vedi 20261226_bacheca_avviso_dal_database.sql.
+//
+// Risposte e menzioni restano qui: nascono da un gesto nella pagina.
 
 async function notifyReply(replyToObj, postTitle) {
   try {
