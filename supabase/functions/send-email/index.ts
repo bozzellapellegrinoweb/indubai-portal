@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { decidiInvio, dichiarazioneDelToken, ugualiACostante, type Chiamante } from './logica.ts';
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY') || '';
 const SUPABASE_URL   = Deno.env.get('SUPABASE_URL') || '';
@@ -35,21 +36,62 @@ function wrapTemplate(content: string): string {
 </body></html>`;
 }
 
+/**
+ * Chi sta chiamando. Il token non basta che ci sia: va verificato.
+ *
+ * Prima qui c'era `if (!token) throw`, e bastava. La chiave pubblica del
+ * progetto e' un JWT valido, quindi passava il gateway e passava di qui:
+ * chiunque aprisse una pagina del portale poteva mandare posta dal nostro
+ * dominio a chiunque. Vedi logica.ts e prova.mjs.
+ */
+async function chiChiama(token: string, tokenNelCorpo: string, sbAdmin: any): Promise<Chiamante> {
+  if (SERVICE_KEY && ugualiACostante(token, SERVICE_KEY)) return 'servizio';
+
+  // Segreto condiviso per i trigger del database, verificato dal database
+  // stesso: il valore sta nel Vault, qui non arriva mai.
+  if (tokenNelCorpo) {
+    try {
+      const { data } = await sbAdmin.rpc('token_email_valido', { p_token: tokenNelCorpo });
+      if (data === true) return 'token';
+    } catch (_) { /* RPC assente o errore: non e' un via libera */ }
+  }
+
+  // La firma l'ha gia' verificata il gateway (verify_jwt = true): qui basta
+  // leggere che cosa dichiara il token.
+  const dichiarato = dichiarazioneDelToken(token);
+  if (dichiarato.ruolo === 'service_role') return 'servizio';
+  // JWT di un utente.
+  if (dichiarato.ruolo === 'authenticated' && dichiarato.utente) {
+    try {
+      const { data: prof } = await sbAdmin
+        .from('profiles').select('role').eq('id', dichiarato.utente).maybeSingle();
+      const ruolo = String(prof?.role || '');
+      if (ruolo && ruolo !== 'client' && ruolo !== 'ambassador') return 'staff';
+    } catch (_) { /* profilo non leggibile: resta il caso piu' stretto */ }
+    // Un cliente, un ambassador, o un profilo che non si legge: puo' avvisare
+    // lo studio, non scrivere a terzi dal nostro dominio.
+    return 'cliente';
+  }
+
+  return 'anonimo';
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+
+  const sbAdmin = createClient(SUPABASE_URL, SERVICE_KEY);
+  let evento = 'manual';
 
   try {
     if (!RESEND_API_KEY) throw new Error('RESEND_API_KEY non configurata');
 
-    // Autenticazione: accetta sia JWT utente sia service role key
     const authHeader = req.headers.get('Authorization') || '';
-    const token = authHeader.replace('Bearer ', '');
-    if (!token) throw new Error('Token mancante');
-
-    const sbAdmin = createClient(SUPABASE_URL, SERVICE_KEY);
+    const token = authHeader.replace('Bearer ', '').trim();
 
     const body = await req.json();
     let { to, subject, html, event_type, entity_id, entity_type, user_id } = body;
+    const tokenNelCorpo = String(body?.token || '');
+    evento = event_type || 'manual';
 
     // Se viene passato user_id invece di to, recupera email dall'auth
     if (!to && user_id) {
@@ -60,7 +102,29 @@ serve(async (req) => {
 
     if (!to || !subject || !html) throw new Error('to, subject e html sono obbligatori');
 
-    const recipients = Array.isArray(to) ? to : [to];
+    const chiesti = Array.isArray(to) ? to : [to];
+    const chiamante = await chiChiama(token, tokenNelCorpo, sbAdmin);
+    const esito = decidiInvio({ chiamante, evento: event_type, destinatari: chiesti });
+
+    if (!esito.ok) {
+      console.warn('send-email rifiutata:', chiamante, evento, esito.motivo);
+      for (const email of chiesti) {
+        try {
+          await sbAdmin.from('email_log').insert({
+            recipient_email: email,
+            subject,
+            event_type: evento,
+            entity_id: entity_id || null,
+            entity_type: entity_type || null,
+            status: 'rifiutata',
+          });
+        } catch (_) { /* log non bloccante */ }
+      }
+      return new Response(JSON.stringify({ ok: false, error: esito.motivo }),
+                          { status: 403, headers: CORS });
+    }
+
+    const recipients = esito.destinatari;
     const htmlWrapped = wrapTemplate(html);
 
     // Invia via Resend
@@ -83,7 +147,7 @@ serve(async (req) => {
         await sbAdmin.from('email_log').insert({
           recipient_email: email,
           subject,
-          event_type: event_type || 'manual',
+          event_type: evento,
           entity_id: entity_id || null,
           entity_type: entity_type || null,
           status,

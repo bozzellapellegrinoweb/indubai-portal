@@ -23,3 +23,10 @@ verify_jwt = false
 # verificata dentro la funzione, che rifiuta tutto se il segreto manca.
 [functions.spese-inbox]
 verify_jwt = false
+
+# send-email manda posta dal dominio dello studio e riconosce chi chiama
+# leggendo il ruolo dichiarato dal token. Quella lettura vale solo perche' la
+# firma la verifica il gateway: con verify_jwt = false chiunque potrebbe
+# dichiararsi "authenticated" e la guardia non varrebbe piu' niente.
+[functions.send-email]
+verify_jwt = true
