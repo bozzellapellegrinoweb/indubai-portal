@@ -122,6 +122,70 @@ chiamando l'API con il proprio token.
 Funzioni già pronte: `is_portal_staff()`, `sees_financials()`,
 `is_commerciale()`, `sees_only_assigned_clients()`.
 
+## Anche gli avvisi li manda il database, non la pagina
+
+Un post, una task, una spesa non arrivano solo dalla pagina: arrivano dal tool
+MCP, dall'API, da un cron. Un avviso scritto nel JavaScript della pagina
+esiste **solo per chi passa da quella strada**, e chi legge il codice non se
+ne accorge, perché la funzione c'è e sembra funzionare.
+
+È successo alla bacheca. L'email stava in `notifyNewPost()` dentro
+`bacheca.html`. Fra il 15 e il 18 dicembre 2026 sono usciti cinque post, tutti
+pubblicati con il tool MCP `board_post`, che inserisce la riga e basta: **zero
+email**. L'ultima era del 9 luglio. Il post di auguri a tutto lo staff non è
+arrivato a nessuno, e nessuno se n'è accorto per tre giorni.
+
+Quindi l'avviso sta in un trigger sulla tabella — `trg_board_avvisa` su
+`board_posts` — e i destinatari li decide il **permesso**, non «tutto lo
+staff». La vecchia versione mandava a chiunque non fosse `client` o
+`ambassador`: il primo commerciale assunto avrebbe ricevuto l'email con un
+link che lo rimbalza fuori dalla pagina.
+
+Regola generale: se una notifica deve partire da un fatto (una riga nuova, uno
+stato che cambia), il fatto sta nel database e l'avviso anche.
+
+### Un interruttore che nessuno legge è peggio che nessun interruttore
+
+In `notification_settings` c'è una riga per ogni `event_type`, con `enabled` e
+i `roles`, e `/notifiche-admin` la mostra all'admin. Per `board_new_post`
+quella riga esisteva da agosto 2026 e **non la leggeva nessuno**: né la
+pagina, né `send-email`, che usa `event_type` solo per scriverlo in
+`email_log`. Si poteva spegnere l'avviso e le email continuavano, togliere un
+ruolo e quel ruolo le riceveva lo stesso.
+
+Chi aggiunge un `event_type` aggiunge anche chi lo legge. E lo prova
+spegnendolo: è l'unica verifica che non si può barare, perché cercare il nome
+dell'evento nel codice non dice niente — lo cita anche chi manda l'email senza
+leggere l'interruttore.
+
+Si prova dentro una transazione che si annulla da sola, così non resta spento:
+
+```sql
+do $$
+declare v_acceso int; v_spento int;
+begin
+  select count(*) into v_acceso from public.bacheca_destinatari(<autore>);
+  update notification_settings set enabled = false where event_type = 'board_new_post';
+  select count(*) into v_spento from public.bacheca_destinatari(<autore>);
+  raise exception 'acceso=% spento=%', v_acceso, v_spento;  -- annulla tutto
+end $$;
+```
+
+Se `spento` non è zero, l'interruttore è finto. Per la bacheca: 5 e 0.
+
+Attenzione anche all'elenco dei `roles`: quello di `board_new_post` era fermo
+ai ruoli esistenti nell'agosto 2026 e non conosceva `collaborator` e `smm`.
+Collegare l'interruttore senza allargarlo avrebbe tagliato fuori in silenzio
+due ruoli che il permesso ce l'hanno.
+
+### La porta di send-email è aperta
+
+`send-email` accetta qualunque token non vuoto: non lo verifica. Con la chiave
+pubblica del progetto — che sta nel codice di ogni pagina — si può far partire
+posta da `noreply@indubai.it` verso qualsiasi indirizzo. Finché resta così,
+non è un presidio: chiuderla tocca tutti i mittenti del portale, quindi va
+fatta in un lavoro suo.
+
 ## Prima di aprire un branch
 
 `main` è il branch pubblicato. Un branch va aperto **da `main` aggiornato** e
