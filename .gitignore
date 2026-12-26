@@ -11,3 +11,6 @@ tests/banco/*.png
 
 # preferenze personali di Claude Code, non si condividono
 .claude/settings.local.json
+
+# artefatti della CLI Supabase
+supabase/.temp/
