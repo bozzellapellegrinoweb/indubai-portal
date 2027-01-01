@@ -341,20 +341,28 @@ Mancava anche il gesto più semplice: **affidarla a un altro**. Dal pannello
 non si poteva, quindi una task nata sulla persona sbagliata restava lì.
 
 `task_partecipanti` è la tabella, e i partecipanti contano per tre cose: la
-vedono, ricevono gli avvisi, e si vedono nell'elenco. Quattro attenzioni:
+vedono, ricevono gli avvisi, e si vedono nell'elenco. Cinque attenzioni:
 
 1. **I permessi vengono prima degli avvisi.** Bianca ha `tasks_scope =
    'own'`: senza aggiungere la partecipazione alla regola RLS, l'avviso le
    sarebbe arrivato con un link a una task che non può aprire. Un invito che
    porta a una pagina vuota è peggio di nessun invito.
-2. **La regola su `tasks` e quella su `task_partecipanti` si chiedono a
+2. **Una policy non basta: serve anche il GRANT.** La tabella e' nata coi
+   soli permessi di `postgres` — qui i predefiniti per `authenticated` non ci
+   sono — e PostgREST rispondeva 42501 «permission denied for table», quindi
+   l'elenco delle task non si caricava affatto. Non si vedeva da nessuna
+   prova: le policy si provano con `set local role authenticated` dentro una
+   transazione che gira come proprietario, e le funzioni `security definer` i
+   permessi di tabella non li toccano. Chi aggiunge una tabella aggiunge il
+   `grant`, e la prova sta nel fare *anche le scritture* con il ruolo vero.
+3. **La regola su `tasks` e quella su `task_partecipanti` si chiedono a
    vicenda**, e Postgres si ferma con «infinite recursion detected in
    policy». Per questo «partecipo?» lo risponde `e_partecipante(uuid)`, che è
    `security definer` e le regole non le attraversa.
-3. **Affidarla a un altro lascia chi la teneva fra i partecipanti.** Senza
+4. **Affidarla a un altro lascia chi la teneva fra i partecipanti.** Senza
    questo, passarla vuol dire perderla di vista, e allora non la si passa e
    la si tiene. Il × sul nome serve proprio a disfare quella scelta.
-4. **Il filtro per persona conta chi è *coinvolto*, non chi è assegnato.**
+5. **Il filtro per persona conta chi è *coinvolto*, non chi è assegnato.**
    Altrimenti «le mie» nasconderebbe proprio quelle appena passate a
    qualcuno.
 
