@@ -285,6 +285,12 @@ filtro, se no sembra sparita; e `?client=` deve filtrare **l'elenco**, non
 solo riempire il modulo della task nuova, se no chi arriva dalla scheda di
 un cliente vede le task di tutti.
 
+Il pulsante dentro le email e' `email_bottone_task(uuid)`, e la firma ha un
+argomento apposta: la versione senza non poteva che portare all'elenco, e
+nessuno se ne accorgeva leggendo il codice, perche' un pulsante che si apre
+sembra un pulsante che funziona. L'email al cliente non usa quel pulsante —
+punta al portale clienti, dove la task del gestionale non esiste.
+
 ### Il banco
 
 ```
