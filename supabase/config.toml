@@ -1,8 +1,16 @@
 [api]
 enabled = true
 
+# I conti Zoho Books. La guardia dentro la funzione legge il ruolo e il `sub`
+# dal token senza richiamare auth.getUser, e quella lettura vale solo perche'
+# la firma la verifica il gateway: con verify_jwt = false chiunque potrebbe
+# dichiararsi `authenticated` con il `sub` di un altro. Erano tutte e due a
+# false e dentro non guardavano nessuno — rispondevano a chiunque, senza token.
 [functions.zoho-proxy]
-verify_jwt = false
+verify_jwt = true
+
+[functions.bright-service]
+verify_jwt = true
 
 [functions.ghl-booking]
 verify_jwt = false
