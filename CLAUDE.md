@@ -286,6 +286,81 @@ silenzio. Per questo la decisione è una funzione pura con 35 prove
 (`node supabase/functions/send-email/prova.mjs`), e per questo si prova anche
 dal vivo, con una chiamata vera, prima di considerarla a posto.
 
+## I conti Zoho: chi chiama, e per chi
+
+Le due funzioni dei conti Zoho Books avevano `verify_jwt = false` e dentro non
+guardavano nessuno. Rispondevano a chiunque, **senza token**: provato con una
+chiamata a mani vuote, che tornava 500 sul corpo malformato invece di 401.
+Fra le azioni c'e' `list_orgs`, che elenca tutte le organizzazioni Zoho senza
+bisogno di sapere niente, e poi `get_invoices` e `get_expenses` per ognuna. La
+dashboard del portale clienti passava la chiave pubblica e l'`org_id` preso
+dalla pagina: bastava cambiarlo nel browser per chiedere i conti di un altro.
+
+La chiave pubblica del progetto e' un JWT valido, sta nel codice di ogni pagina
+ed e' pubblica per costruzione. Quindi **«ha un token» non vuol dire «e'
+qualcuno»**, e una pagina che manda quella non dice chi sta chiamando: la
+funzione non poteva riconoscere nessuno nemmeno volendo.
+
+Adesso la decisione sta in `supabase/functions/_shared/zoho/guardia.ts`, pura,
+con 43 prove accanto (`node supabase/functions/_shared/zoho/prova.mjs`):
+
+| Chiamante | Come si riconosce | Che cosa puo' chiedere |
+|---|---|---|
+| `servizio` | chiave di servizio, o ruolo nel token | tutto |
+| `staff` | JWT di un profilo interno | tutto |
+| `cliente` | JWT di cliente o ambassador | solo `client_summary`, **e solo sui propri conti** |
+| `anonimo` | nient'altro, chiave pubblica compresa | niente |
+
+Tre cose da non rompere:
+
+1. **Per un cliente l'organizzazione non e' quella che ha chiesto: e' la
+   sua.** Si legge da `client_users` e `clients.zoho_org_id` in
+   `_shared/zoho/chi.ts`, con la chiave di servizio. Quello che arriva dal
+   browser non e' un dato, e' una proposta — e una proposta si sostituisce,
+   non si confronta: confrontarla vorrebbe dire rispondere «no» a chi sbaglia
+   indirizzo e «si'» a chi indovina.
+2. **Il ruolo si legge dal token, e vale solo con `verify_jwt = true`.** Per
+   questo tutte e due stanno scritte per nome in `supabase/config.toml`: con
+   `false` chiunque potrebbe dichiararsi `authenticated` col `sub` di un
+   altro. Non si chiama `auth.getUser`: sarebbe una chiamata di rete in piu',
+   e un suo momento storto trasformerebbe una persona vera in un anonimo.
+3. **Una lettura fallita lascia il chiamante `anonimo`.** Si chiude, non si
+   apre — e si scrive nei log, perche' da fuori un guasto momentaneo e un
+   rifiuto legittimo si somigliano troppo.
+
+`zoho-proxy` e `bright-service` sono lo stesso codice, in
+`_shared/zoho/servizio.ts`. Erano due copie che si erano separate, e questo
+e' il punto: la correzione sulla quota dei token Zoho — dieci ogni dieci
+minuti, con la cache condivisa in `zoho_token_cache` — era finita in
+`zoho-proxy`, con tanto di commento che la diceva «quella che il portale
+chiama di piu'», mentre il portale chiamava `bright-service` in sei call
+site su sette. Quella teneva la cache nella memoria dell'istanza e aveva la
+chiave di servizio scritta dentro in chiaro. Nel repository, al suo posto,
+c'era un collegamento a `/Users/pbmacmini/...`, cioe' a una cartella sul Mac
+di qualcuno.
+
+Due copie che fanno la stessa cosa non restano uguali: divergono, e la
+correzione finisce in quella sbagliata senza che nessuno se ne accorga,
+perche' tutte e due rispondono.
+
+### Come si prova
+
+La guardia sbaglia in due modi e nessuno dei due da' errore: o entra
+chiunque, e non se ne accorge nessuno; o non entra piu' nessuno, e i conti
+spariscono dalle pagine in silenzio. Le 43 prove pure coprono la decisione;
+dal vivo si prova che la chiave pubblica non passa:
+
+```
+curl -X POST .../functions/v1/zoho-proxy -H 'Authorization: Bearer <chiave anon>' \
+     -d '{"action":"list_orgs"}'      # {"error":"serve_un_accesso"}, 403
+curl -X POST .../functions/v1/zoho-proxy -d '{"action":"list_orgs"}'   # 401 dal gateway
+```
+
+Un token di staff o di cliente vero non si puo' fabbricare da fuori, quindi
+quelle due strade le prova il primo clic: se la scheda cliente o la dashboard
+del portale clienti dicono «serve_un_accesso», e' il riconoscimento che non
+trova la riga, non la guardia che funziona troppo.
+
 ## Le task: filtrare e' il mestiere della pagina
 
 Al 31 dicembre 2026 il portale aveva 248 task. I filtri erano un
