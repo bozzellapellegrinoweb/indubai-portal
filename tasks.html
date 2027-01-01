@@ -99,6 +99,29 @@
     .t-empty .ei { font-size: 36px; margin-bottom: 12px; }
     .status-sel { padding: 5px 10px; border-radius: 8px; border: 1.5px solid var(--border); font-size: 12px; font-weight: 600; outline: none; cursor: pointer; }
 
+    /* Chi c'e' dentro: l'assegnatario si cambia, i partecipanti si aggiungono
+       e si tolgono. Prima una task aveva due persone e tutte e due per forza. */
+    .td-chi { display: flex; flex-direction: column; gap: 9px; margin-top: 12px;
+              font-size: 12px; color: var(--text-muted); }
+    .td-chi .riga { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .td-chi .et { min-width: 86px; font-weight: 700; text-transform: uppercase;
+                  letter-spacing: .5px; font-size: 10.5px; }
+    .tp-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px;
+               border-radius: 999px; background: var(--surface2); border: 1px solid var(--border);
+               font-size: 12px; font-weight: 600; color: var(--text-primary); }
+    .tp-chip .av { width: 20px; height: 20px; border-radius: 50%; background: var(--primary);
+                   color: #fff; display: grid; place-items: center; font-size: 9px; font-weight: 800; }
+    .tp-chip .x { border: none; background: transparent; cursor: pointer; color: var(--text-muted);
+                  font-size: 14px; line-height: 1; padding: 0 2px; }
+    .tp-chip .x:hover { color: #dc2626; }
+    .tp-vuoto { font-size: 12px; font-style: italic; }
+    /* le iniziali dei partecipanti sulla scheda dell'elenco */
+    .tc-part { display: inline-flex; gap: 3px; }
+    .tc-part i { font-style: normal; width: 18px; height: 18px; border-radius: 50%;
+                 background: var(--surface2); border: 1px solid var(--border);
+                 display: grid; place-items: center; font-size: 8.5px; font-weight: 800;
+                 color: var(--text-secondary); }
+
     /* ── MOBILE: bottom sheet per il dettaglio task ── */
     @media (max-width: 900px) {
       .tasks-wrap { grid-template-columns: 1fr !important; gap: 12px; }
@@ -492,9 +515,12 @@ async function loadTasks() {
   document.getElementById('t-list').innerHTML = '<div class="loading-overlay" style="min-height:120px"><div class="spinner"></div></div>';
   try {
     allTasks = await sb.db.select('tasks', {
-      columns: 'id,title,description,status,priority,category,due_date,created_at,client_id,notify_client,created_by,assigned_to,clients(company_name),created_profile:profiles!tasks_created_by_fkey(full_name),assigned_profile:profiles!tasks_assigned_to_fkey(full_name)',
+      columns: 'id,title,description,status,priority,category,due_date,created_at,client_id,notify_client,created_by,assigned_to,clients(company_name),created_profile:profiles!tasks_created_by_fkey(full_name),assigned_profile:profiles!tasks_assigned_to_fkey(full_name),task_partecipanti(user_id)',
       order: 'created_at.desc'
     }) || [];
+    // una lista di id e' piu' comoda di una lista di oggetti, e serve a ogni
+    // filtro e a ogni scheda
+    allTasks.forEach(t => { t._part = (t.task_partecipanti || []).map(x => x.user_id); });
     updateCounts();
     renderList();
   } catch(e) {
@@ -506,6 +532,12 @@ async function loadTasks() {
 
 const oggiISO = () => new Date().toISOString().slice(0, 10);
 const attiva   = t => t.status !== 'completed' && t.status !== 'cancelled';
+// Coinvolto, non «assegnato»: da quando una task si puo' affidare a un altro
+// restandoci sopra, «le mie» senza i partecipanti vuol dire perdere di vista
+// proprio quelle che hai appena passato a qualcuno.
+const coinvolto = (t, id) => !!id && (t.assigned_to === id || (t._part || []).includes(id));
+const nomeDi   = id => profiles.find(p => p.id === id)?.full_name || 'Qualcuno';
+const iniziali = n => (n || '?').trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase();
 const inRitardo = t => attiva(t) && t.due_date && t.due_date < oggiISO();
 
 /**
@@ -518,9 +550,9 @@ function applica(tasks, salta) {
   else if (F.stato !== 'tutte')  tasks = tasks.filter(t => t.status === F.stato);
 
   if (salta !== 'persona') {
-    if      (F.persona === 'me')      tasks = tasks.filter(t => t.assigned_to === myId);
+    if      (F.persona === 'me')      tasks = tasks.filter(t => coinvolto(t, myId));
     else if (F.persona === 'nessuno') tasks = tasks.filter(t => !t.assigned_to);
-    else if (F.persona !== 'tutti')   tasks = tasks.filter(t => t.assigned_to === F.persona);
+    else if (F.persona !== 'tutti')   tasks = tasks.filter(t => coinvolto(t, F.persona));
   }
 
   if (F.scadenza !== 'tutte') {
@@ -583,8 +615,8 @@ function azzeraFiltri() {
 /** Le pastiglie delle persone, con quante ne ha ciascuno e quante in ritardo. */
 function renderPersone() {
   const base = applica(allTasks, 'persona');
-  const conta = id => base.filter(t => t.assigned_to === id).length;
-  const tardi = id => base.filter(t => t.assigned_to === id && inRitardo(t)).length;
+  const conta = id => base.filter(t => coinvolto(t, id)).length;
+  const tardi = id => base.filter(t => coinvolto(t, id) && inRitardo(t)).length;
 
   // Chi ha almeno una task qui dentro, o e' selezionato: un elenco di persone
   // a zero non aiuta a decidere niente.
@@ -592,7 +624,6 @@ function renderPersone() {
                           .sort((a, b) => conta(b.id) - conta(a.id));
   const senza = base.filter(t => !t.assigned_to).length;
 
-  const iniziali = n => (n || '?').trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase();
   const pastiglia = (chiave, nome, n, ritardo, ini) => `
     <button class="t-pers ${F.persona === chiave ? 'on' : ''}" data-p="${chiave}"
             onclick="filtra('persona','${chiave}')" title="${ui.escapeHtml(nome)}">
@@ -654,6 +685,10 @@ function renderList() {
             ? `<span style="font-weight:700;color:var(--text-secondary)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> ${ui.escapeHtml(t.assigned_profile.full_name)}</span>`
             : `<span style="color:#b45309;font-weight:700">Non assegnata</span>`}
         ${t.due_date ? `<span class="${ui.deadlineClass(t.due_date)}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> ${ui.formatDate(t.due_date)}</span>` : ''}
+        ${(t._part || []).length ? `<span class="tc-part" title="Partecipanti: ${
+            t._part.map(nomeDi).join(', ')}">${
+            t._part.slice(0, 4).map(u => `<i>${iniziali(nomeDi(u))}</i>`).join('')}${
+            t._part.length > 4 ? `<i>+${t._part.length - 4}</i>` : ''}</span>` : ''}
         ${inRitardo(t) ? '<span class="pri-pill pp-urgent">In ritardo</span>' : ''}
         <span style="margin-left:auto">${ui.formatDate(t.created_at)}</span>
       </div>
@@ -715,9 +750,19 @@ async function openTask(id) {
         ${t.clients ? `<span class="badge">${ui.escapeHtml(t.clients.company_name)}</span>` : ''}
         ${t.due_date ? `<span class="badge ${ui.deadlineClass(t.due_date)}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> ${ui.formatDate(t.due_date)}</span>` : ''}
       </div>
-      <div class="td-who">
-        <span>Da: <strong>${ui.escapeHtml(t.created_profile?.full_name||'?')}</strong></span>
-        ${t.assigned_profile ? `<span>A: <strong>${ui.escapeHtml(t.assigned_profile.full_name)}</strong></span>` : ''}
+      <div class="td-chi">
+        <div class="riga">
+          <span class="et">Creata da</span>
+          <span style="color:var(--text-primary);font-weight:600">${ui.escapeHtml(t.created_profile?.full_name||'?')}</span>
+        </div>
+        <div class="riga">
+          <span class="et">Affidata a</span>
+          <select class="status-sel" onchange="riassegna('${id}', this.value)">
+            <option value="">— Nessuno —</option>
+            ${profiles.map(p => `<option value="${p.id}" ${t.assigned_to === p.id ? 'selected' : ''}>${ui.escapeHtml(p.full_name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="riga" id="td-part">${rigaPartecipanti(t)}</div>
       </div>
     </div>
     <div class="td-body">
@@ -913,6 +958,108 @@ async function addComment(taskId) {
 
     await openTask(taskId);
   } catch(e) { ui.showToast('Errore: '+e.message,'error'); }
+}
+
+// ── Chi c'e' sopra una task ────────────────────────────────────────────────
+
+function rigaPartecipanti(t) {
+  const part   = t._part || [];
+  const liberi = profiles.filter(p => p.id !== t.assigned_to && !part.includes(p.id));
+  return '<span class="et">Partecipanti</span>'
+    + (part.length
+        ? part.map(u => `<span class="tp-chip"><span class="av">${iniziali(nomeDi(u))}</span><span
+              class="nm">${ui.escapeHtml(nomeDi(u))}</span><button class="x" title="Togli dai partecipanti"
+              onclick="togliPartecipante('${t.id}','${u}')">&times;</button></span>`).join('')
+        : '<span class="tp-vuoto">nessuno</span>')
+    + (liberi.length ? `<select class="status-sel"
+           onchange="aggiungiPartecipante('${t.id}', this.value); this.value='';">
+         <option value="">+ aggiungi</option>
+         ${liberi.map(p => `<option value="${p.id}">${ui.escapeHtml(p.full_name)}</option>`).join('')}
+       </select>` : '');
+}
+
+// Ridisegna solo la riga dei partecipanti: rifare tutto il pannello
+// ricaricherebbe i commenti e butterebbe via quello che si sta scrivendo.
+function aggiornaRigaPartecipanti(t) {
+  const el = document.getElementById('td-part');
+  if (el) el.innerHTML = rigaPartecipanti(t);
+  renderList();
+  aggiornaBarra();
+}
+
+async function aggiungiPartecipante(taskId, userId) {
+  if (!userId) return;
+  const t = allTasks.find(x => x.id === taskId);
+  if (!t || (t._part || []).includes(userId)) return;
+  try {
+    // L'email «ti hanno messo su una task» la manda il trigger
+    // trg_task_partecipante_avvisa, non questa pagina.
+    await sb.db.insert('task_partecipanti',
+      { task_id: taskId, user_id: userId, aggiunto_da: myId }, { returning: false });
+    t._part = [...(t._part || []), userId];
+    aggiornaRigaPartecipanti(t);
+    await sb.db.insert('notifications', {
+      user_id: userId, type: 'task_partecipante',
+      title: '👥 Segui una task: ' + t.title,
+      link: '/tasks.html?id=' + taskId, entity_type: 'task', entity_id: taskId
+    }, { returning: false }).catch(() => {});
+    ui.showToast(nomeDi(userId) + ' adesso la segue', 'success');
+  } catch (e) { ui.showToast('Errore: ' + e.message, 'error'); }
+}
+
+async function togliPartecipante(taskId, userId) {
+  const t = allTasks.find(x => x.id === taskId);
+  if (!t) return;
+  try {
+    await sb.db.delete('task_partecipanti', `task_id=eq.${taskId}&user_id=eq.${userId}`);
+    t._part = (t._part || []).filter(u => u !== userId);
+    aggiornaRigaPartecipanti(t);
+    ui.showToast(nomeDi(userId) + ' non la segue piu', 'success');
+  } catch (e) { ui.showToast('Errore: ' + e.message, 'error'); }
+}
+
+async function riassegna(taskId, userId) {
+  const t = allTasks.find(x => x.id === taskId);
+  if (!t) return;
+  const vecchio = t.assigned_to;
+  const nuovo   = userId || null;
+  if (vecchio === nuovo) return;
+  try {
+    await sb.db.update('tasks', `id=eq.${taskId}`, { assigned_to: nuovo });
+    t.assigned_to      = nuovo;
+    t.assigned_profile = nuovo ? { full_name: nomeDi(nuovo) } : null;
+
+    // Chi la teneva prima resta a guardare. Un passaggio di consegne non e'
+    // un addio: senza questo, affidarla a un altro vuol dire perderla di
+    // vista, e allora non la si affida e la si tiene.
+    let restato = null;
+    if (vecchio && !(t._part || []).includes(vecchio)) {
+      await sb.db.insert('task_partecipanti',
+        { task_id: taskId, user_id: vecchio, aggiunto_da: myId }, { returning: false })
+        .catch(() => {});
+      t._part = [...(t._part || []), vecchio];
+      restato = nomeDi(vecchio);
+    }
+    aggiornaRigaPartecipanti(t);
+
+    // L'email all'assegnatario nuovo parte dal trigger su tasks, che guarda
+    // proprio il cambio di assigned_to. Qui restano campanella e push.
+    if (nuovo && nuovo !== myId) {
+      await sb.db.insert('notifications', {
+        user_id: nuovo, type: 'task_assigned',
+        title: '📋 Task affidata a te: ' + t.title,
+        link: '/tasks.html?id=' + taskId, entity_type: 'task', entity_id: taskId
+      }, { returning: false }).catch(() => {});
+      pushNotify({
+        action: 'send_to_user', user_id: nuovo,
+        title: '📋 Task affidata a te',
+        message: (profiles.find(p => p.id === myId)?.full_name || 'Un collega') + ': ' + t.title,
+        url: 'https://portal.indubai.it/tasks.html?id=' + taskId
+      });
+    }
+    ui.showToast(nuovo ? 'Affidata a ' + nomeDi(nuovo) + (restato ? ' · ' + restato + ' resta fra i partecipanti' : '')
+                       : 'Tolta a tutti', 'success');
+  } catch (e) { ui.showToast('Errore: ' + e.message, 'error'); }
 }
 
 async function updateStatus(taskId, newStatus) {

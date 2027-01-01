@@ -112,6 +112,7 @@ export const TABLES = {
   // Operativo
   tasks:                     { domain: 'tasks',          write: true },
   task_comments:             { domain: 'tasks',          write: true },
+  task_partecipanti:         { domain: 'tasks',          write: true },
   pipeline_stages:           { domain: 'pipeline',       write: true },
   leads:                     { domain: 'leads',          write: false },
   lead_activity:             { domain: 'leads',          write: false },

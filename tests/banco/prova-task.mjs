@@ -92,10 +92,19 @@ for (const [chi, quante, ritardo, corso, fatte] of QUOTE) {
       clients: n % 5 === 0 ? { company_name: CLIENTI[n % 2].company_name } : null,
       created_profile: { full_name: 'Pellegrino Bozzella' },
       assigned_profile: chi ? { full_name: PERSONE.find(p => p.id === chi).full_name } : null,
+      task_partecipanti: [],
     });
   }
 }
+// Tre task di Mercedes, ancora da fare, le segue anche Bianca: e' il caso
+// che conta, perche' Bianca non ne e' l'assegnataria e prima non esisteva
+// nessun modo di dire che la riguardano.
+const SEGUITE = TASKS.filter(t => t.assigned_to === 'u-merc' && t.status !== 'completed').slice(0, 3);
+SEGUITE.forEach(t => { t.task_partecipanti = [{ user_id: 'u-bian' }]; });
+
 const atteso = (f) => TASKS.filter(f).length;
+const coinvoltoT = (t, id) => t.assigned_to === id
+  || (t.task_partecipanti || []).some(p => p.user_id === id);
 const oggi = new Date().toISOString().slice(0, 10);
 const attivaT  = t => t.status !== 'completed' && t.status !== 'cancelled';
 const ritardoT = t => attivaT(t) && t.due_date && t.due_date < oggi;
@@ -104,6 +113,7 @@ function stub() { return `
   window.ENV_SUPABASE_URL = 'https://finto.supabase.co';
   window.ENV_SUPABASE_ANON_KEY = 'anon-finta';
   window.__insert = []; window.__patch = []; window.__toast = []; window.__push = [];
+  window.__delete = [];
   window.canSeePage = () => true;
   const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   window.ui = {
@@ -125,6 +135,7 @@ function stub() { return `
       select: async (t) => t === 'tasks' ? TASKS : t === 'clients' ? CLIENTI : [],
       insert: async (t,row) => { window.__insert.push({t,row}); return [{id:'nuova'}]; },
       update: async (t,f,v) => { window.__patch.push({t,f,v}); return null; },
+      delete: async (t,f) => { window.__delete.push({t,f}); return null; },
       uploadFile: async () => ({ path: 'finto' }),
     },
   };`; }
@@ -182,6 +193,13 @@ const leggi = (page) => page.evaluate(() => {
     personeAltezza: alt('.t-persone'),
     ricercaFont: q('#task-search') ? parseFloat(getComputedStyle(q('#task-search')).fontSize) : 0,
     dettaglioAperto: !!q('.td-title'),
+    affidaA: (() => { const e = [...document.querySelectorAll('.td-chi .riga')]
+        .find(r => r.querySelector('.et')?.textContent.trim() === 'Affidata a');
+      const sel = e?.querySelector('select');
+      return sel ? sel.options[sel.selectedIndex]?.text.trim() : null; })(),
+    partecipanti: [...document.querySelectorAll('#td-part .tp-chip .nm')]
+      .map(c => c.textContent.trim()),
+    carteConPartecipanti: [...document.querySelectorAll('.t-card .tc-part')].length,
     titoloDettaglio: q('.td-title')?.textContent.trim() || null,
   };
 });
@@ -208,11 +226,11 @@ console.log('\nLA SEZIONE TASK — ' + TASKS.length + ' task, la giornata del 31
   const bianca = m.pastiglie.find(p => p.chiave === 'u-bian');
   const pell   = m.pastiglie.find(p => p.chiave === 'me');
   ok(!!bianca, 'Bianca ha la sua pastiglia', bianca && bianca.testo);
-  ok(bianca && bianca.n === atteso(t => t.assigned_to === 'u-bian' && attivaT(t)),
-     'e dice quante ne ha da fare', bianca && String(bianca.n));
-  ok(bianca && bianca.tardi === atteso(t => t.assigned_to === 'u-bian' && ritardoT(t)),
+  ok(bianca && bianca.n === atteso(t => coinvoltoT(t, 'u-bian') && attivaT(t)),
+     'e dice in quante e dentro', bianca && String(bianca.n));
+  ok(bianca && bianca.tardi === atteso(t => coinvoltoT(t, 'u-bian') && ritardoT(t)),
      'e quante in ritardo, in rosso', bianca && String(bianca.tardi));
-  ok(pell && pell.n === atteso(t => t.assigned_to === 'u-pell' && attivaT(t)),
+  ok(pell && pell.n === atteso(t => coinvoltoT(t, 'u-pell') && attivaT(t)),
      'la mia pastiglia si chiama Io', pell && pell.testo);
   ok(m.pastiglie.some(p => p.chiave === 'nessuno'),
      'e le non assegnate si trovano', String(atteso(t => !t.assigned_to && attivaT(t))));
@@ -224,10 +242,10 @@ console.log('\nLA SEZIONE TASK — ' + TASKS.length + ' task, la giornata del 31
   await page.selectOption('#f-scadenza', 'scadute');
   await page.waitForTimeout(150);
   const b = await leggi(page);
-  const attesoBianca = atteso(t => t.assigned_to === 'u-bian' && ritardoT(t));
+  const attesoBianca = atteso(t => coinvoltoT(t, 'u-bian') && ritardoT(t));
   ok(b.quante === attesoBianca, 'le task di Bianca in ritardo: i filtri si sommano',
      `${b.quante} su ${attesoBianca}`);
-  ok(b.nomi.every(r => r.includes('Bianca Rossi')), 'e sono tutte sue');
+  ok(b.nomi.every(r => r.includes('Bianca Rossi')), 'e sono tutte sue');  // nessuna delle seguite e in ritardo
   ok(b.inRitardo === b.quante, 'e tutte segnate in ritardo', `${b.inRitardo}/${b.quante}`);
   ok(b.azzeraSiVede, 'con i filtri accesi compare Azzera filtri');
   await page.screenshot({ path: '/tmp/claude-0/s/002387614462/scratchpad/task-scrivania-bianca.png' });
@@ -235,7 +253,7 @@ console.log('\nLA SEZIONE TASK — ' + TASKS.length + ' task, la giornata del 31
   // I conteggi seguono gli altri filtri: con "in ritardo" acceso, la
   // pastiglia di Mercedes deve dire le sue due, non le sue ottantasette.
   const merc = b.pastiglie.find(p => p.chiave === 'u-merc');
-  ok(merc && merc.n === atteso(t => t.assigned_to === 'u-merc' && ritardoT(t)),
+  ok(merc && merc.n === atteso(t => coinvoltoT(t, 'u-merc') && ritardoT(t)),
      'i numeri delle pastiglie seguono gli altri filtri', merc && merc.testo);
 
   await page.click('#t-azzera');
@@ -251,7 +269,7 @@ console.log('\nLA SEZIONE TASK — ' + TASKS.length + ' task, la giornata del 31
   ok(f.quante === atteso(t => t.status === 'completed'), 'le task fatte si vedono',
      `${f.quante} su ${atteso(t => t.status === 'completed')}`);
   ok(f.pastiglie.find(p => p.chiave === 'u-bian')?.n
-       === atteso(t => t.assigned_to === 'u-bian' && t.status === 'completed'),
+       === atteso(t => coinvoltoT(t, 'u-bian') && t.status === 'completed'),
      'e le pastiglie contano quelle');
   ok(f.pastiglie.every(p => p.tardi === 0), 'fra le fatte nessuna e in ritardo');
 
@@ -294,7 +312,67 @@ console.log('\nLA SEZIONE TASK — ' + TASKS.length + ' task, la giornata del 31
   await page.close();
 }
 
-// ── 3. Telefono ───────────────────────────────────────────────────────────
+// ── 3. Affidarla a un altro, e chi la segue ───────────────────────────────
+{
+  const laSeguita = SEGUITE[0];
+  const { page, errori } = await apri(browser, { larghezza: 1440, altezza: 900 });
+  console.log('\nCHI C E SOPRA UNA TASK');
+  ok(errori.length === 0, 'la pagina non va in errore', errori.join(' / ') || 'nessuno');
+
+  // il filtro per persona comprende le task che uno segue soltanto
+  await page.click('.t-pers[data-p="u-bian"]');
+  await page.waitForTimeout(150);
+  const b = await leggi(page);
+  const attesoB = atteso(t => coinvoltoT(t, 'u-bian') && attivaT(t));
+  ok(b.quante === attesoB, 'le task di Bianca comprendono quelle che segue soltanto',
+     `${b.quante} su ${attesoB} (sue ${atteso(t => t.assigned_to === 'u-bian' && attivaT(t))} + seguite ${SEGUITE.length})`);
+  ok(b.nomi.some(r => r.includes('Mercedes Ruiz')),
+     'e fra queste c e una task di Mercedes');
+  ok(b.carteConPartecipanti >= SEGUITE.length,
+     'le schede dicono chi altro c e sopra', String(b.carteConPartecipanti));
+
+  // il pannello: chi l ha creata, a chi e affidata, chi la segue
+  await page.click('.t-pers[data-p="tutti"]');
+  await page.waitForTimeout(120);
+  await page.evaluate(id => openTask(id), laSeguita.id);
+  await page.waitForTimeout(350);
+  const d = await leggi(page);
+  ok(d.affidaA === 'Mercedes Ruiz', 'il pannello dice a chi e affidata, in una tendina', d.affidaA);
+  ok(d.partecipanti.join(' | ') === 'Bianca Rossi', 'e chi la segue', d.partecipanti.join(' | ') || 'nessuno');
+  await page.screenshot({ path: '/tmp/claude-0/s/002387614462/scratchpad/task-partecipanti.png' });
+
+  // aggiungere qualcuno
+  await page.selectOption('#td-part select', 'u-mart');
+  await page.waitForTimeout(250);
+  const a = await leggi(page);
+  ok(a.partecipanti.includes('Martina Conti'), 'si aggiunge un partecipante',
+     a.partecipanti.join(' | '));
+  const scritte = await page.evaluate(() => window.__insert.filter(x => x.t === 'task_partecipanti'));
+  ok(scritte.length === 1 && scritte[0].row.user_id === 'u-mart' && scritte[0].row.task_id === laSeguita.id,
+     'e la riga finisce nel database', JSON.stringify(scritte[0]?.row || null));
+
+  // affidarla a un altro: chi la teneva resta a guardare
+  await page.selectOption('.td-chi select', 'u-chlo');
+  await page.waitForTimeout(300);
+  const r = await leggi(page);
+  const patch = await page.evaluate(() => window.__patch.filter(x => x.t === 'tasks'));
+  ok(patch.some(x => x.v.assigned_to === 'u-chlo'), 'si affida a un altro dal pannello',
+     JSON.stringify(patch[patch.length - 1]?.v || null));
+  ok(r.affidaA === 'Chloe Martin', 'e il pannello lo dice subito', r.affidaA);
+  ok(r.partecipanti.includes('Mercedes Ruiz'),
+     'chi la teneva prima resta fra i partecipanti', r.partecipanti.join(' | '));
+  const avvisata = await page.evaluate(() => window.__push.some(p => p.user_id === 'u-chlo'));
+  ok(avvisata, 'e chi la prende viene avvisato');
+
+  // toglierne uno
+  await page.click('#td-part .tp-chip .x');
+  await page.waitForTimeout(250);
+  const tolto = await page.evaluate(() => window.__delete.filter(x => x.t === 'task_partecipanti'));
+  ok(tolto.length === 1, 'un partecipante si toglie', JSON.stringify(tolto[0]?.f || null));
+  await page.close();
+}
+
+// ── 4. Telefono ───────────────────────────────────────────────────────────
 {
   const { page, errori } = await apri(browser, { larghezza: 390, altezza: 844 });
   const m = await leggi(page);
@@ -314,7 +392,7 @@ console.log('\nLA SEZIONE TASK — ' + TASKS.length + ' task, la giornata del 31
   await page.click('.t-pers[data-p="u-bian"]');
   await page.waitForTimeout(150);
   const b = await leggi(page);
-  ok(b.quante === atteso(t => t.assigned_to === 'u-bian' && attivaT(t)),
+  ok(b.quante === atteso(t => coinvoltoT(t, 'u-bian') && attivaT(t)),
      'anche da telefono si filtra per persona', String(b.quante));
   ok(b.scorreLato === 0, 'e dopo il filtro non scorre di lato');
   await page.screenshot({ path: '/tmp/claude-0/s/002387614462/scratchpad/task-telefono.png' });

@@ -122,6 +122,46 @@ chiamando l'API con il proprio token.
 Funzioni già pronte: `is_portal_staff()`, `sees_financials()`,
 `is_commerciale()`, `sees_only_assigned_clients()`.
 
+### Un `coalesce` in una funzione di permesso apre la porta a tutti
+
+La regola su `tasks` sembrava stretta: `sees_all_tasks() or assigned_to =
+auth.uid() or created_by = auth.uid()`. Ma `sees_all_tasks()` era
+
+```sql
+coalesce((select tasks_scope = 'all' from profiles where id = auth.uid()), true)
+```
+
+e quel `true` vale per **chiunque non abbia quella colonna impostata**: i
+clienti non ce l'hanno. Un cliente del portale clienti, col suo token,
+leggeva tutte le task e tutti i commenti — provato, 249 su 249 e 470 su 470.
+I commenti erano ancora più aperti: per chi non è commerciale la regola non
+chiedeva niente.
+
+Dall'interfaccia non si vedeva: il portale clienti le task non le mostra e
+non le chiede. Si vede solo chiamando l'API col proprio token, o leggendo la
+regola fino in fondo — cioè fino *dentro* le funzioni che cita.
+
+Quindi: una funzione di permesso che fa `coalesce(..., true)` sta decidendo
+chi entra quando non sa rispondere, e il predefinito giusto è quasi sempre il
+contrario. E il primo anello di ogni regola è «questa tabella chi la
+riguarda»: `is_portal_staff()`, non `auth.role() = 'authenticated'`, che vuol
+dire soltanto «ha fatto l'accesso da qualche parte».
+
+La prova sta in una transazione che si annulla, con i token finti dei ruoli
+veri:
+
+```sql
+set local role authenticated;
+perform set_config('request.jwt.claims',
+  json_build_object('sub', <id>, 'role','authenticated')::text, true);
+select count(*) from tasks;
+```
+
+Attenzione: `reset role` **non** cancella `request.jwt.claims`. Se resta
+addosso, le righe che seguono girano per conto di quella persona e il
+risultato sembra un difetto del codice — è successo qui, e per un momento è
+sembrato che un trigger non partisse.
+
 ## Anche gli avvisi li manda il database, non la pagina
 
 Un post, una task, una spesa non arrivano solo dalla pagina: arrivano dal tool
@@ -291,13 +331,40 @@ nessuno se ne accorgeva leggendo il codice, perche' un pulsante che si apre
 sembra un pulsante che funziona. L'email al cliente non usa quel pulsante —
 punta al portale clienti, dove la task del gestionale non esiste.
 
+### Una task ha un assegnatario, e dei partecipanti
+
+L'assegnatario resta uno: una task con due responsabili non ha un
+responsabile. Ma fino a gennaio 2027 le persone erano due e tutte e due per
+forza — chi l'ha creata e chi la deve fare — e un terzo poteva entrarci solo
+con una menzione in un commento, che avvisa una volta e poi finisce lì.
+Mancava anche il gesto più semplice: **affidarla a un altro**. Dal pannello
+non si poteva, quindi una task nata sulla persona sbagliata restava lì.
+
+`task_partecipanti` è la tabella, e i partecipanti contano per tre cose: la
+vedono, ricevono gli avvisi, e si vedono nell'elenco. Quattro attenzioni:
+
+1. **I permessi vengono prima degli avvisi.** Bianca ha `tasks_scope =
+   'own'`: senza aggiungere la partecipazione alla regola RLS, l'avviso le
+   sarebbe arrivato con un link a una task che non può aprire. Un invito che
+   porta a una pagina vuota è peggio di nessun invito.
+2. **La regola su `tasks` e quella su `task_partecipanti` si chiedono a
+   vicenda**, e Postgres si ferma con «infinite recursion detected in
+   policy». Per questo «partecipo?» lo risponde `e_partecipante(uuid)`, che è
+   `security definer` e le regole non le attraversa.
+3. **Affidarla a un altro lascia chi la teneva fra i partecipanti.** Senza
+   questo, passarla vuol dire perderla di vista, e allora non la si passa e
+   la si tiene. Il × sul nome serve proprio a disfare quella scelta.
+4. **Il filtro per persona conta chi è *coinvolto*, non chi è assegnato.**
+   Altrimenti «le mie» nasconderebbe proprio quelle appena passate a
+   qualcuno.
+
 ### Il banco
 
 ```
 node tests/banco/prova-task.mjs
 ```
 
-Trentasette controlli su una giornata finta che ha la distribuzione vera —
+Cinquantaquattro controlli su una giornata finta che ha la distribuzione vera —
 93 a Pellegrino, 87 a Mercedes, 34 a Bianca, 13 delle sue in ritardo — a
 1440 e a 390. Tiene fermo che i filtri si sommino, che i numeri seguano, e
 che la fascia resti una fascia: su telefono faceva 290 pixel di filtri prima
