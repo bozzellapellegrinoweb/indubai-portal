@@ -24,6 +24,13 @@ verify_jwt = false
 [functions.spese-inbox]
 verify_jwt = false
 
+# llms.txt per i modelli linguistici: la chiedono i crawler, che un JWT non
+# ce l'hanno. Era pubblicata a mano e fuori dal repository, quindi questa riga
+# non era mai servita; adesso che la funzione sta qui, senza verify_jwt =
+# false il primo deploy risponderebbe 401 a tutti, in silenzio.
+[functions.llms-txt]
+verify_jwt = false
+
 # send-email manda posta dal dominio dello studio e riconosce chi chiama
 # leggendo il ruolo dichiarato dal token. Quella lettura vale solo perche' la
 # firma la verifica il gateway: con verify_jwt = false chiunque potrebbe
