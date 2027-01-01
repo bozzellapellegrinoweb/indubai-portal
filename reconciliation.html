@@ -150,6 +150,15 @@
 <script src="/js/app.js"></script>
 <script src="/js/i18n.js"></script>
 <script>
+
+// Il token della sessione, non la chiave pubblica della pagina: quella e' un
+// JWT valido che ha chiunque apra il portale, quindi «ha un token» non vuol
+// dire «e' qualcuno». I conti Zoho li apre chi ha fatto l'accesso.
+function tokZoho() {
+  const t = sb.getSession?.()?.access_token;
+  if (!t) throw new Error('Sessione scaduta: ricarica la pagina');
+  return t;
+}
 // ============================================================
 // Reconciliation — Phase 1: Upload & Parse
 // ============================================================
@@ -598,16 +607,16 @@ async function handleFileSelect(files) {
     let detectedBank = null;
 
     if (ext === 'pdf') {
-      // PDF → Claude Vision via bright-service Edge Function
+      // PDF → Claude Vision via zoho-proxy Edge Function
       loader.setStep(0, 'Lettura file PDF...');
       const pdfBase64 = await readFileAsync(file, 'base64');
 
       loader.setStep(1, 'Analisi AI in corso — potrebbe richiedere 20-30 secondi...');
 
-      const fnUrl = 'https://gvdoqcgkzbziqufahhxh.supabase.co/functions/v1/bright-service';
+      const fnUrl = 'https://gvdoqcgkzbziqufahhxh.supabase.co/functions/v1/zoho-proxy';
       const res = await fetch(fnUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + window.ENV_SUPABASE_ANON_KEY },
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tokZoho() },
         body: JSON.stringify({ action: 'parse_pdf', pdf_base64: pdfBase64 })
       });
       const pdfData = await res.json();
@@ -810,12 +819,12 @@ function esc(s) {
 // Phase 2: Matching with Zoho Books
 // ============================================================
 
-const EDGE_FN = 'https://gvdoqcgkzbziqufahhxh.supabase.co/functions/v1/bright-service';
+const EDGE_FN = 'https://gvdoqcgkzbziqufahhxh.supabase.co/functions/v1/zoho-proxy';
 
 function edgeHeaders() {
   return {
     'Content-Type': 'application/json',
-    'Authorization': 'Bearer ' + (sb.getSession?.()?.access_token || window.ENV_SUPABASE_ANON_KEY)
+    'Authorization': 'Bearer ' + tokZoho()
   };
 }
 

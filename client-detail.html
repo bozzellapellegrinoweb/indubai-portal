@@ -220,6 +220,15 @@
 <script src="/js/notify.js"></script>
 <script src="/js/proposals-admin.js"></script>
 <script>
+
+// Il token della sessione, non la chiave pubblica della pagina: quella e' un
+// JWT valido che ha chiunque apra il portale, quindi «ha un token» non vuol
+// dire «e' qualcuno». I conti Zoho li apre chi ha fatto l'accesso.
+function tokZoho() {
+  const t = sb.getSession?.()?.access_token;
+  if (!t) throw new Error('Sessione scaduta: ricarica la pagina');
+  return t;
+}
 let clientId = null;
 let clientData = null;
 
@@ -801,12 +810,12 @@ async function loadZohoTab() {
 
   try {
     const SUPABASE_URL = window.SUPABASE_URL || document.querySelector('script[src*="supabase"]')?.src?.match(/https:\/\/[^/]+/)?.[0] || '';
-    const fnUrl = 'https://gvdoqcgkzbziqufahhxh.supabase.co/functions/v1/bright-service';
+    const fnUrl = 'https://gvdoqcgkzbziqufahhxh.supabase.co/functions/v1/zoho-proxy';
     const res = await fetch(fnUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd2ZG9xY2dremJ6aXF1ZmFoaHhoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIwMzIwNTEsImV4cCI6MjA4NzYwODA1MX0.I0hB8POnRunvGyr7XXItp8E5H70i0slG-pqxqzCOBOg',
+        'Authorization': 'Bearer ' + tokZoho(),
       },
       body: JSON.stringify({ action: 'client_summary', org_id: orgId })
     });

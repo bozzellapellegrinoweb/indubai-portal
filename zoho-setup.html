@@ -80,8 +80,16 @@
 <script src="/js/app.js"></script>
 <script src="/js/i18n.js"></script>
 <script>
-const FN_URL = `${window.ENV_SUPABASE_URL}/functions/v1/bright-service`;
-const ANON   = window.ENV_SUPABASE_ANON_KEY;
+const FN_URL = `${window.ENV_SUPABASE_URL}/functions/v1/zoho-proxy`;
+// Il token della sessione, non la chiave pubblica della pagina: quella e' un
+// JWT valido che ha chiunque apra il portale, quindi «ha un token» non vuol
+// dire «e' qualcuno». I conti Zoho li apre chi ha fatto l'accesso.
+function tokZoho() {
+  const t = sb.getSession?.()?.access_token;
+  if (!t) throw new Error('Sessione scaduta: ricarica la pagina');
+  return t;
+}
+
 
 let zohoOrgs   = [];
 let allClients = [];
@@ -99,7 +107,7 @@ async function loadZohoOrgs() {
   try {
     const res = await fetch(FN_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${ANON}` },
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${tokZoho()}` },
       body: JSON.stringify({ action: 'list_orgs' })
     });
     const text = await res.text();

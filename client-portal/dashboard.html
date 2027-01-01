@@ -589,6 +589,15 @@
 
 <script src="supabase.js"></script>
 <script>
+
+// Il token della sessione, non la chiave pubblica della pagina: quella e' un
+// JWT valido che ha chiunque apra il portale, quindi «ha un token» non vuol
+// dire «e' qualcuno». I conti Zoho li apre chi ha fatto l'accesso.
+function tokZoho() {
+  const t = sb.getSession?.()?.access_token;
+  if (!t) throw new Error('Sessione scaduta: ricarica la pagina');
+  return t;
+}
 const SB_URL = window.ENV_SUPABASE_URL;
 const SB_KEY = window.ENV_SUPABASE_ANON_KEY;
 function H() {
@@ -616,7 +625,7 @@ async function loadFinancials(clientId) {
       const FN = 'https://gvdoqcgkzbziqufahhxh.supabase.co/functions/v1/zoho-proxy';
       const res = await fetch(FN, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (sb.getSession()?.access_token || SB_KEY) },
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tokZoho() },
         body: JSON.stringify({ action: 'client_summary', org_id: orgId }),
       });
       const d = await res.json();
@@ -854,9 +863,9 @@ async function loadZohoClient() {
   if (!orgId) { el.innerHTML = '<div style="padding:32px;text-align:center;color:rgba(255,255,255,.45)">Nessun account Zoho Books collegato. Contatta il tuo consulente.</div>'; return; }
   el.innerHTML = '<div style="padding:40px;text-align:center"><div class="spinner"></div><div style="margin-top:12px;font-size:13px;color:rgba(255,255,255,.45)">Connessione a Zoho Books...</div></div>';
   try {
-    const res = await fetch('https://gvdoqcgkzbziqufahhxh.supabase.co/functions/v1/bright-service', {
+    const res = await fetch('https://gvdoqcgkzbziqufahhxh.supabase.co/functions/v1/zoho-proxy', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + SB_KEY },
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tokZoho() },
       body: JSON.stringify({ action: 'client_summary', org_id: orgId })
     });
     const d = await res.json();
