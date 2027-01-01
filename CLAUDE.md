@@ -246,6 +246,58 @@ silenzio. Per questo la decisione è una funzione pura con 35 prove
 (`node supabase/functions/send-email/prova.mjs`), e per questo si prova anche
 dal vivo, con una chiamata vera, prima di considerarla a posto.
 
+## Le task: filtrare e' il mestiere della pagina
+
+Al 31 dicembre 2026 il portale aveva 248 task. I filtri erano un
+`currentFilter` solo — una variabile, un valore — quindi erano
+**alternativi**: o la categoria, o lo stato, o «le mie». «Le task di Bianca
+in ritardo» non era una domanda difficile da porre: era una domanda che la
+pagina non sapeva ricevere. E per assegnatario non si filtrava affatto,
+mentre Bianca ne aveva tredici scadute e Pellegrino otto, e dall'elenco non
+si vedeva.
+
+Quindi i filtri sono uno stato composto, `F`, e si sommano: persona, stato,
+scadenza, categoria, cliente, ricerca, piu' l'ordine. Tre cose che vanno
+insieme e non vanno separate:
+
+1. **i conteggi seguono gli altri filtri.** `applica(tasks, 'persona')`
+   salta un campo solo: le pastiglie delle persone contano dentro lo stato e
+   la scadenza scelti. Con «in ritardo» acceso, accanto a Mercedes c'e' 2,
+   non 87. Un numero che non c'entra con quello che si sta guardando e'
+   peggio di nessun numero, perche' lo si legge lo stesso;
+2. **una pastiglia a zero non compare.** L'elenco e' di chi ha qualcosa qui
+   dentro, piu' chi e' selezionato. Un elenco di persone a zero e' una riga
+   che si scorre per niente;
+3. **«Azzera filtri» esiste e si vede solo quando c'e' qualcosa da
+   azzerare.** Con sei filtri combinabili, una pagina vuota non dice piu' da
+   se' perche' e' vuota.
+
+### Gli avvisi portano alla task, non all'elenco
+
+La campanella, il push e l'email mandano a `/tasks.html?id=<task>`: lo
+scrive gia' il tool MCP `task_create`. La pagina leggeva soltanto `client` e
+`filter`, quindi il link apriva l'elenco — e fra 248 task la notifica
+diceva «c'e' qualcosa» e poi la task bisognava ritrovarla a mano.
+
+Due dettagli che si dimenticano: una task **gia' fatta** sta fuori
+dall'elenco «da fare», quindi aprirla da un link deve anche allargare il
+filtro, se no sembra sparita; e `?client=` deve filtrare **l'elenco**, non
+solo riempire il modulo della task nuova, se no chi arriva dalla scheda di
+un cliente vede le task di tutti.
+
+### Il banco
+
+```
+node tests/banco/prova-task.mjs
+```
+
+Trentasette controlli su una giornata finta che ha la distribuzione vera —
+93 a Pellegrino, 87 a Mercedes, 34 a Bianca, 13 delle sue in ritardo — a
+1440 e a 390. Tiene fermo che i filtri si sommino, che i numeri seguano, e
+che la fascia resti una fascia: su telefono faceva 290 pixel di filtri prima
+della prima task, e una tendina larga («BETA CONSULTING DMCC») mandava le
+quattro su tre righe finche' non hanno avuto `min-width: 0`.
+
 ## Prima di aprire un branch
 
 `main` è il branch pubblicato. Un branch va aperto **da `main` aggiornato** e

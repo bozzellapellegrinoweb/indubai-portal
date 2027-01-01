@@ -9,16 +9,38 @@
   <link rel="stylesheet" href="/css/style.css">
   <script src="/js/config.js"></script>
   <style>
-    .tasks-wrap { display: grid; grid-template-columns: 220px 340px 1fr; gap: 16px; min-height: calc(100vh - 120px); align-items: start; }
-    /* Sidebar */
-    .t-sidebar { display: flex; flex-direction: column; gap: 2px; }
-    .t-filter { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 8px; border: none; background: transparent; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-muted); width: 100%; text-align: left; transition: all .12s; }
-    .t-filter:hover { background: var(--surface2); color: var(--text-primary); }
-    .t-filter.active { background: var(--primary); color: white; }
-    .t-filter .cnt { margin-left: auto; font-size: 11px; background: rgba(0,0,0,.1); border-radius: 10px; padding: 1px 6px; }
-    .t-filter.active .cnt { background: rgba(255,255,255,.25); }
-    .t-sep { height: 1px; background: var(--border); margin: 8px 4px; }
-    .t-section-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; color: var(--text-muted); padding: 6px 14px 2px; }
+    /* Due colonne: elenco e dettaglio. I filtri stanno in una fascia sopra,
+       perche' la domanda vera e' "di chi sono queste task" e una domanda non
+       si mette in una colonna laterale. */
+    .tasks-wrap { display: grid; grid-template-columns: minmax(320px, 400px) 1fr; gap: 16px; min-height: calc(100vh - 120px); align-items: start; }
+    .t-barra { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
+
+    /* Le persone. Una riga di pastiglie, con quante ne ha ciascuno e quante
+       ne ha in ritardo: il numero rosso e' il motivo per cui questa riga
+       esiste. */
+    .t-persone { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+    .t-persone::-webkit-scrollbar { height: 5px; }
+    .t-persone::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    .t-pers { display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px 7px 7px; border-radius: 999px; border: 1.5px solid var(--border); background: white; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-primary); white-space: nowrap; transition: all .12s; flex-shrink: 0; }
+    .t-pers:hover { border-color: var(--primary); }
+    .t-pers.on { background: var(--primary); border-color: var(--primary); color: white; }
+    .t-pers .ini { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--surface2); color: var(--text-primary); font-size: 10px; font-weight: 800; flex-shrink: 0; }
+    .t-pers.on .ini { background: rgba(255,255,255,.22); color: white; }
+    .t-pers .n { font-size: 12px; font-weight: 700; opacity: .75; }
+    .t-pers .tardi { background: #dc2626; color: white; border-radius: 999px; padding: 1px 6px; font-size: 11px; font-weight: 800; }
+    .t-pers.on .tardi { background: white; color: #dc2626; }
+
+    /* Stato, in un gruppo solo: sono alternative, non caselle da spuntare. */
+    .t-riga { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .t-stati { display: inline-flex; background: var(--surface2); border-radius: 9px; padding: 3px; gap: 2px; }
+    .t-stato { border: none; background: transparent; padding: 6px 12px; border-radius: 7px; cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
+    .t-stato:hover { color: var(--text-primary); }
+    .t-stato.on { background: white; color: var(--text-primary); box-shadow: 0 1px 3px rgba(20,22,26,.12); }
+    .t-sel { font-size: 12.5px; font-weight: 600; padding: 7px 10px; border: 1.5px solid var(--border); border-radius: 9px; background: white; color: var(--text-primary); cursor: pointer; max-width: 170px; }
+    .t-sel.on { border-color: var(--primary); color: var(--primary); }
+    .t-azzera { border: none; background: transparent; color: var(--danger, #dc2626); font-size: 12.5px; font-weight: 700; cursor: pointer; padding: 7px 4px; }
+    .t-quante { font-size: 12.5px; font-weight: 600; color: var(--text-muted); margin-left: auto; white-space: nowrap; }
+    #task-search { font-size: 13px; }
     /* Task list */
     .t-list { display: flex; flex-direction: column; gap: 8px; }
     .t-card { background: white; border: 1.5px solid var(--border); border-radius: 12px; padding: 14px 16px; cursor: pointer; transition: all .15s; }
@@ -83,6 +105,28 @@
       /* Nascondi colonna dettaglio nel flusso normale — usiamo sheet */
       .tasks-wrap > div:last-child { display: none; }
 
+      /* La fascia dei filtri su un telefono: le persone scorrono di lato
+         invece di impilarsi, cosi' la prima task resta sopra la piega.
+         Prima la colonna dei filtri diventava dieci bottoni uno sull'altro
+         e la lista cominciava a meta' schermo. */
+      .t-barra { padding: 9px; gap: 6px; position: sticky; top: 0; z-index: 20; }
+      .t-persone { margin: 0 -9px; padding: 0 9px 3px; }
+      .t-riga { gap: 5px; flex-wrap: nowrap; }
+      /* stato e conteggio sulla stessa riga: il conteggio su una riga sua
+         costava una riga intera per diciotto pixel di testo */
+      .t-stati { flex: 1; min-width: 0; justify-content: space-between; }
+      .t-stato { flex: 1; padding: 6px 2px; text-align: center; font-size: 11.5px; }
+      .t-quante { font-size: 11.5px; }
+      /* le quattro tendine a due a due, e possono andare a capo */
+      .t-riga:last-of-type { flex-wrap: wrap; }
+      /* min-width:0: senza, una tendina con dentro "BETA CONSULTING DMCC"
+         non si stringe al 50% e le quattro vanno su tre righe. */
+      .t-sel { flex: 1 1 calc(50% - 3px); max-width: none; min-width: 0; padding: 6px 8px; font-size: 12px; }
+      .t-azzera { flex: 1 1 100%; text-align: left; padding: 2px 4px; }
+      #task-search { font-size: 16px; padding-top: 8px; padding-bottom: 8px; }
+      /* 16px: sotto i 16, iOS ingrandisce la pagina da solo a ogni tocco. Era
+         scritto in linea sull'input, quindi questa regola non vinceva. */
+
       /* Bottom sheet overlay */
       #task-sheet-overlay {
         display: none; position: fixed; inset: 0;
@@ -136,28 +180,57 @@
     <div class="page-content">
       <div class="tasks-wrap">
 
-        <!-- Col 1: Filters -->
-        <div class="t-sidebar card" style="padding:10px">
-          <div class="t-section-label">Vista</div>
-          <button class="t-filter active" data-f="all" onclick="setFilter('all',this)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg> Tutte <span class="cnt" id="cnt-all">0</span></button>
-          <button class="t-filter" data-f="mine" onclick="setFilter('mine',this)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> Mie <span class="cnt" id="cnt-mine">0</span></button>
-          <div class="t-sep"></div>
-          <div class="t-section-label">Stato</div>
-          <button class="t-filter" data-f="open" onclick="setFilter('open',this)"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#eab308"></span> Aperte <span class="cnt" id="cnt-open">0</span></button>
-          <button class="t-filter" data-f="in_progress" onclick="setFilter('in_progress',this)"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#3b82f6"></span> In corso <span class="cnt" id="cnt-in_progress">0</span></button>
-          <button class="t-filter" data-f="completed" onclick="setFilter('completed',this)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Completate <span class="cnt" id="cnt-completed">0</span></button>
-          <div class="t-sep"></div>
-          <div class="t-section-label">Categoria</div>
-          <button class="t-filter" data-f="vat" onclick="setFilter('vat',this)">◇ VAT</button>
-          <button class="t-filter" data-f="corporate_tax" onclick="setFilter('corporate_tax',this)">◈ Corporate Tax</button>
-          <button class="t-filter" data-f="onboarding" onclick="setFilter('onboarding',this)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> Onboarding</button>
-          <button class="t-filter" data-f="estratti" onclick="setFilter('estratti',this)">◎ Estratti</button>
-          <button class="t-filter" data-f="pagamenti" onclick="setFilter('pagamenti',this)">◆ Pagamenti</button>
+        <!-- Fascia dei filtri: si combinano fra loro. Prima erano alternativi,
+             quindi "le task di Bianca in ritardo" era una domanda che la
+             pagina non sapeva rispondere. -->
+        <div class="t-barra card">
+          <div class="t-persone" id="t-persone"></div>
+
+          <div class="t-riga">
+            <div class="t-stati" id="t-stati">
+              <button class="t-stato on" data-s="attive"      onclick="filtra('stato','attive')">Da fare</button>
+              <button class="t-stato"    data-s="open"        onclick="filtra('stato','open')">Aperte</button>
+              <button class="t-stato"    data-s="in_progress" onclick="filtra('stato','in_progress')">In corso</button>
+              <button class="t-stato"    data-s="completed"   onclick="filtra('stato','completed')">Fatte</button>
+              <button class="t-stato"    data-s="tutte"       onclick="filtra('stato','tutte')">Tutte</button>
+            </div>
+            <span class="t-quante" id="t-quante"></span>
+          </div>
+
+          <div class="t-riga">
+            <select class="t-sel" id="f-scadenza" onchange="filtra('scadenza',this.value)">
+              <option value="tutte">Scadenza: tutte</option>
+              <option value="scadute">In ritardo</option>
+              <option value="oggi">Scade oggi</option>
+              <option value="settimana">Entro 7 giorni</option>
+              <option value="senza">Senza scadenza</option>
+            </select>
+            <select class="t-sel" id="f-categoria" onchange="filtra('categoria',this.value)">
+              <option value="tutte">Categoria: tutte</option>
+              <option value="generale">Generale</option>
+              <option value="vat">VAT</option>
+              <option value="corporate_tax">Corporate Tax</option>
+              <option value="onboarding">Onboarding</option>
+              <option value="estratti">Estratti</option>
+              <option value="pagamenti">Pagamenti</option>
+              <option value="altro">Altro</option>
+            </select>
+            <select class="t-sel" id="f-cliente" onchange="filtra('cliente',this.value)">
+              <option value="tutti">Cliente: tutti</option>
+            </select>
+            <select class="t-sel" id="f-ordine" onchange="filtra('ordine',this.value)">
+              <option value="scadenza">Ordina: scadenza</option>
+              <option value="priorita">Priorità</option>
+              <option value="recenti">Più recenti</option>
+            </select>
+            <button class="t-azzera" id="t-azzera" onclick="azzeraFiltri()" style="display:none">Azzera filtri</button>
+          </div>
+
+          <input type="text" id="task-search" class="form-control" placeholder="Cerca nel titolo, nella descrizione, nel cliente…" oninput="aggiornaBarra();renderList()" style="border-radius:10px">
         </div>
 
-        <!-- Col 2: Task list -->
+        <!-- Col 1: elenco -->
         <div style="display:flex;flex-direction:column;gap:8px">
-          <input type="text" id="task-search" class="form-control" placeholder="Cerca per titolo, cliente, assegnatario..." oninput="renderList()" style="border-radius:10px;font-size:13px">
           <div id="t-list"></div>
         </div>
 
@@ -281,7 +354,14 @@
 <script src="/js/i18n.js"></script>
 <script src="/js/notify.js"></script>
 <script>
-let allTasks = [], currentFilter = 'all', selectedId = null, myId = null, profiles = [];
+let allTasks = [], selectedId = null, myId = null, profiles = [];
+
+// Lo stato dei filtri. Sono campi distinti e si combinano: prima era una
+// variabile sola, quindi scegliere una persona cancellava lo stato e
+// viceversa — "le task di Bianca in ritardo" non si poteva chiedere.
+const FILTRI_VUOTI = { persona: 'tutti', stato: 'attive', scadenza: 'tutte',
+                       categoria: 'tutte', cliente: 'tutti', ordine: 'scadenza' };
+let F = { ...FILTRI_VUOTI };
 let pendingFiles = []; // File in attesa di upload
 
 function isImageUrl(url) { return /\.(jpg|jpeg|png|gif|webp|svg)(\?|$)/i.test(url); }
@@ -345,19 +425,51 @@ function removePendingFile(i) {
 async function init() {
   await sb.requireAuth();
   myId = sb.getCurrentProfile()?.id;
-  // Pre-fill client from URL param
-  const params = new URLSearchParams(window.location.search);
+
+  const params    = new URLSearchParams(window.location.search);
   const preClient = params.get('client');
   const preFilter = params.get('filter');
-  if (preFilter) currentFilter = preFilter;
-  await loadProfiles();
-  if (preClient) document.getElementById('t-client').value = preClient;
-  await loadTasks();
+  const preId     = params.get('id');
+
+  // I vecchi indirizzi: ?filter=mine|all|open|in_progress|completed oppure una
+  // categoria. Restano validi, cambia solo dove finiscono.
   if (preFilter) {
-    document.querySelectorAll('.t-filter').forEach(b => {
-      b.classList.toggle('active', b.dataset.f === preFilter);
-    });
+    if      (preFilter === 'mine') F.persona = 'me';
+    else if (preFilter === 'all')  F.stato   = 'tutte';
+    else if (['open','in_progress','completed','cancelled'].includes(preFilter)) F.stato = preFilter;
+    else F.categoria = preFilter;
   }
+  // ?client= filtrava soltanto il modulo della task nuova: l'elenco restava
+  // quello di tutti, quindi chi arrivava da una scheda cliente vedeva le task
+  // di chiunque.
+  if (preClient) F.cliente = preClient;
+
+  await loadProfiles();
+  if (preClient) {
+    const m = document.getElementById('t-client'); if (m) m.value = preClient;
+  }
+  sincronizzaControlli();
+  await loadTasks();
+
+  // Gli avvisi (campanella, email, push) puntano a /tasks.html?id=<task>.
+  // Prima la pagina leggeva solo `client` e `filter`, quindi il link apriva
+  // l'elenco e la task bisognava ritrovarla a mano.
+  if (preId && allTasks.some(t => t.id === preId)) {
+    // Una task fatta non sta nell'elenco "da fare": il link deve aprirla
+    // lo stesso, se no sembra che non esista piu'.
+    const t = allTasks.find(x => x.id === preId);
+    if (!attiva(t)) { F.stato = 'tutte'; sincronizzaControlli(); aggiornaBarra(); renderList(); }
+    openTask(preId);
+  }
+}
+
+/** Rimette i controlli della barra in accordo con F (all'avvio e all'azzera). */
+function sincronizzaControlli() {
+  document.querySelectorAll('.t-stato').forEach(b => b.classList.toggle('on', b.dataset.s === F.stato));
+  ['scadenza','categoria','cliente','ordine'].forEach(k => {
+    const el = document.getElementById('f-' + k);
+    if (el) el.value = F[k];
+  });
 }
 
 async function loadProfiles() {
@@ -368,7 +480,12 @@ async function loadProfiles() {
   profiles.forEach(p => sel.insertAdjacentHTML('beforeend', `<option value="${p.id}">${ui.escapeHtml(p.full_name)}</option>`));
   const clients = await sb.db.select('clients', {columns:'id,company_name',filter:'is_active=eq.true',order:'company_name.asc'}) || [];
   const csel = document.getElementById('t-client');
-  clients.forEach(c => csel.insertAdjacentHTML('beforeend', `<option value="${c.id}">${ui.escapeHtml(c.company_name)}</option>`));
+  const fsel = document.getElementById('f-cliente');
+  clients.forEach(c => {
+    const o = `<option value="${c.id}">${ui.escapeHtml(c.company_name)}</option>`;
+    csel.insertAdjacentHTML('beforeend', o);
+    if (fsel) fsel.insertAdjacentHTML('beforeend', o);
+  });
 }
 
 async function loadTasks() {
@@ -385,46 +502,135 @@ async function loadTasks() {
   }
 }
 
-function updateCounts() {
-  const set = (id, val) => { const el = document.getElementById(id); if(el) el.textContent = val; };
-  const active = allTasks.filter(t => t.status !== 'completed' && t.status !== 'cancelled');
-  set('cnt-all',       active.length);
-  set('cnt-mine',      active.filter(t => t.assigned_to === myId).length);
-  set('cnt-open',      allTasks.filter(t => t.status === 'open').length);
-  set('cnt-in_progress', allTasks.filter(t => t.status === 'in_progress').length);
-  set('cnt-completed', allTasks.filter(t => t.status === 'completed').length);
-  document.getElementById('task-count').textContent = active.length + ' task attive';
-}
+// ── Filtri ─────────────────────────────────────────────────────────────────
 
-function filtered() {
+const oggiISO = () => new Date().toISOString().slice(0, 10);
+const attiva   = t => t.status !== 'completed' && t.status !== 'cancelled';
+const inRitardo = t => attiva(t) && t.due_date && t.due_date < oggiISO();
+
+/**
+ * Applica i filtri. `salta` lascia fuori un campo: serve a contare quante ne
+ * ha ciascuno *dentro gli altri filtri*, senza che il conteggio dipenda da
+ * chi e' selezionato in quel momento.
+ */
+function applica(tasks, salta) {
+  if (F.stato === 'attive')      tasks = tasks.filter(attiva);
+  else if (F.stato !== 'tutte')  tasks = tasks.filter(t => t.status === F.stato);
+
+  if (salta !== 'persona') {
+    if      (F.persona === 'me')      tasks = tasks.filter(t => t.assigned_to === myId);
+    else if (F.persona === 'nessuno') tasks = tasks.filter(t => !t.assigned_to);
+    else if (F.persona !== 'tutti')   tasks = tasks.filter(t => t.assigned_to === F.persona);
+  }
+
+  if (F.scadenza !== 'tutte') {
+    const oggi = oggiISO();
+    const fra7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+    if      (F.scadenza === 'scadute')    tasks = tasks.filter(inRitardo);
+    else if (F.scadenza === 'oggi')       tasks = tasks.filter(t => t.due_date === oggi);
+    else if (F.scadenza === 'settimana')  tasks = tasks.filter(t => t.due_date && t.due_date <= fra7);
+    else if (F.scadenza === 'senza')      tasks = tasks.filter(t => !t.due_date);
+  }
+
+  if (F.categoria !== 'tutte') tasks = tasks.filter(t => (t.category || 'generale') === F.categoria);
+  if (F.cliente   !== 'tutti') tasks = tasks.filter(t => t.client_id === F.cliente);
+
   const q = (document.getElementById('task-search')?.value || '').toLowerCase().trim();
-  // Escludi completate/annullate da tutti i filtri tranne "completed"/"cancelled"
-  const showCompleted = currentFilter === 'completed' || currentFilter === 'cancelled';
-  let tasks = showCompleted
-    ? allTasks.filter(t => t.status === currentFilter)
-    : allTasks.filter(t => t.status !== 'completed' && t.status !== 'cancelled');
-
-  if (currentFilter === 'mine') tasks = tasks.filter(t => t.assigned_to === myId);
-  else if (currentFilter === 'open')        tasks = tasks.filter(t => t.status === 'open');
-  else if (currentFilter === 'in_progress') tasks = tasks.filter(t => t.status === 'in_progress');
-  else if (!['all','mine','completed','cancelled'].includes(currentFilter))
-    tasks = tasks.filter(t => t.category === currentFilter);
-
-  // Ricerca testuale
   if (q) tasks = tasks.filter(t =>
-    t.title.toLowerCase().includes(q) ||
+    (t.title || '').toLowerCase().includes(q) ||
+    (t.description || '').toLowerCase().includes(q) ||
     (t.clients?.company_name || '').toLowerCase().includes(q) ||
     (t.assigned_profile?.full_name || '').toLowerCase().includes(q)
   );
   return tasks;
 }
 
-function setFilter(f, el) {
-  currentFilter = f;
-  document.querySelectorAll('.t-filter').forEach(b => b.classList.remove('active'));
-  el.classList.add('active');
+const PESO_PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
+
+function ordina(tasks) {
+  const c = [...tasks];
+  if (F.ordine === 'recenti')  return c.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  if (F.ordine === 'priorita') return c.sort((a, b) =>
+    (PESO_PRI[a.priority] ?? 9) - (PESO_PRI[b.priority] ?? 9) ||
+    (a.due_date || '9999').localeCompare(b.due_date || '9999'));
+  // Scadenza: prima chi e' in ritardo, poi chi ha una data, poi chi non ce l'ha.
+  // Senza data in fondo e non in cima: una task senza scadenza non e' urgente.
+  return c.sort((a, b) =>
+    (inRitardo(b) ? 1 : 0) - (inRitardo(a) ? 1 : 0) ||
+    (a.due_date || '9999').localeCompare(b.due_date || '9999') ||
+    (PESO_PRI[a.priority] ?? 9) - (PESO_PRI[b.priority] ?? 9));
+}
+
+function filtered() { return ordina(applica(allTasks)); }
+
+function filtra(campo, valore) {
+  F[campo] = valore;
+  if (campo === 'stato') {
+    document.querySelectorAll('.t-stato').forEach(b => b.classList.toggle('on', b.dataset.s === valore));
+  }
+  aggiornaBarra();
   renderList();
 }
+
+function azzeraFiltri() {
+  F = { ...FILTRI_VUOTI };
+  const s = document.getElementById('task-search'); if (s) s.value = '';
+  sincronizzaControlli();
+  aggiornaBarra();
+  renderList();
+}
+
+/** Le pastiglie delle persone, con quante ne ha ciascuno e quante in ritardo. */
+function renderPersone() {
+  const base = applica(allTasks, 'persona');
+  const conta = id => base.filter(t => t.assigned_to === id).length;
+  const tardi = id => base.filter(t => t.assigned_to === id && inRitardo(t)).length;
+
+  // Chi ha almeno una task qui dentro, o e' selezionato: un elenco di persone
+  // a zero non aiuta a decidere niente.
+  const conTask = profiles.filter(p => conta(p.id) > 0 || F.persona === p.id)
+                          .sort((a, b) => conta(b.id) - conta(a.id));
+  const senza = base.filter(t => !t.assigned_to).length;
+
+  const iniziali = n => (n || '?').trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase();
+  const pastiglia = (chiave, nome, n, ritardo, ini) => `
+    <button class="t-pers ${F.persona === chiave ? 'on' : ''}" data-p="${chiave}"
+            onclick="filtra('persona','${chiave}')" title="${ui.escapeHtml(nome)}">
+      ${ini ? `<span class="ini">${ini}</span>` : ''}
+      <span>${ui.escapeHtml(nome)}</span>
+      <span class="n">${n}</span>
+      ${ritardo ? `<span class="tardi" title="${ritardo} in ritardo">${ritardo}</span>` : ''}
+    </button>`;
+
+  document.getElementById('t-persone').innerHTML =
+      pastiglia('tutti', 'Tutti', base.length, base.filter(inRitardo).length, '')
+    + pastiglia('me', 'Io', conta(myId), tardi(myId), iniziali(profiles.find(p => p.id === myId)?.full_name))
+    + conTask.filter(p => p.id !== myId)
+             .map(p => pastiglia(p.id, p.full_name, conta(p.id), tardi(p.id), iniziali(p.full_name))).join('')
+    + (senza || F.persona === 'nessuno' ? pastiglia('nessuno', 'Non assegnate', senza, 0, '') : '');
+}
+
+/** Il numero in alto, il tasto azzera, e le tendine che si accendono. */
+function aggiornaBarra() {
+  renderPersone();
+  const n = applica(allTasks).length;
+  const tardi = applica(allTasks).filter(inRitardo).length;
+  document.getElementById('t-quante').innerHTML =
+    n + (n === 1 ? ' task' : ' task') + (tardi ? ` · <span style="color:#dc2626;font-weight:800">${tardi} in ritardo</span>` : '');
+
+  const attivi = Object.keys(FILTRI_VUOTI).filter(k => F[k] !== FILTRI_VUOTI[k]).length
+               + ((document.getElementById('task-search')?.value || '').trim() ? 1 : 0);
+  document.getElementById('t-azzera').style.display = attivi ? '' : 'none';
+  ['scadenza','categoria','cliente','ordine'].forEach(k => {
+    const el = document.getElementById('f-' + k);
+    if (el) el.classList.toggle('on', F[k] !== FILTRI_VUOTI[k]);
+  });
+
+  const att = allTasks.filter(attiva).length;
+  document.getElementById('task-count').textContent = att + ' task da fare';
+}
+
+function updateCounts() { aggiornaBarra(); }
 
 const priColor = {urgent:'#dc2626',high:'#d97706',normal:'#1d4ed8',low:'#9ca3af'};
 
@@ -444,8 +650,11 @@ function renderList() {
       </div>
       <div class="tc-meta">
         ${t.clients ? `<span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg> ${ui.escapeHtml(t.clients.company_name)}</span>` : ''}
-        ${t.assigned_profile ? `<span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> ${ui.escapeHtml(t.assigned_profile.full_name)}</span>` : ''}
+        ${t.assigned_profile
+            ? `<span style="font-weight:700;color:var(--text-secondary)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> ${ui.escapeHtml(t.assigned_profile.full_name)}</span>`
+            : `<span style="color:#b45309;font-weight:700">Non assegnata</span>`}
         ${t.due_date ? `<span class="${ui.deadlineClass(t.due_date)}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> ${ui.formatDate(t.due_date)}</span>` : ''}
+        ${inRitardo(t) ? '<span class="pri-pill pp-urgent">In ritardo</span>' : ''}
         <span style="margin-left:auto">${ui.formatDate(t.created_at)}</span>
       </div>
     </div>`).join('');
@@ -501,6 +710,7 @@ async function openTask(id) {
           <option value="cancelled" ${t.status==='cancelled'?'selected':''}>⭕ Annullata</option>
         </select>
         <span class="pri-pill pp-${t.priority}">${{urgent:'Urgente',high:'Alta',normal:'Normale',low:'Bassa'}[t.priority]}</span>
+        ${inRitardo(t) ? '<span class="pri-pill pp-urgent">In ritardo</span>' : ''}
         <span class="badge">${t.category}</span>
         ${t.clients ? `<span class="badge">${ui.escapeHtml(t.clients.company_name)}</span>` : ''}
         ${t.due_date ? `<span class="badge ${ui.deadlineClass(t.due_date)}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> ${ui.formatDate(t.due_date)}</span>` : ''}
@@ -639,7 +849,7 @@ function notifyComment(userId, reason, task, taskId, myName, preview) {
     type: mentioned ? 'task_mention' : 'task_comment',
     title: titolo,
     body: preview.substring(0, 80),
-    link: '/tasks.html',
+    link: '/tasks.html?id=' + taskId,
     entity_type: 'task',
     entity_id: taskId,
   }, { returning: false }).catch(() => {});
@@ -648,7 +858,7 @@ function notifyComment(userId, reason, task, taskId, myName, preview) {
     action: 'send_to_user', user_id: userId,
     title: mentioned ? '🔔 Ti hanno menzionato' : '💬 Nuovo commento',
     message: myName + ': ' + preview.substring(0, 80),
-    url: 'https://portal.indubai.it/tasks.html',
+    url: 'https://portal.indubai.it/tasks.html?id=' + taskId,
   });
 
   // L'email la manda il trigger sul database (vedi
@@ -715,7 +925,7 @@ async function updateStatus(taskId, newStatus) {
     updateCounts(); renderList();
     // Se la task è completata/annullata e il filtro attivo non la mostra, chiudi il dettaglio
     if ((newStatus === 'completed' || newStatus === 'cancelled') &&
-        currentFilter !== newStatus) {
+        F.stato !== newStatus && F.stato !== 'tutte') {
       closeDetail();
     }
     ui.showToast('Stato aggiornato ✓', 'success');
@@ -728,13 +938,13 @@ async function updateStatus(taskId, newStatus) {
         await sb.db.insert('notifications', {
           user_id: task.assigned_to, type:'task_completed',
           title: 'Task completata: '+task.title,
-          link:'/tasks.html', entity_type:'task', entity_id:taskId
+          link:'/tasks.html?id='+taskId, entity_type:'task', entity_id:taskId
         }, { returning: false }).catch(()=>{});
         pushNotify({
           action: 'send_to_user', user_id: task.assigned_to,
           title: '✅ Task completata',
           message: myName + ' ha completato: ' + task.title,
-          url: 'https://portal.indubai.it/tasks.html'
+          url: 'https://portal.indubai.it/tasks.html?id=' + taskId
         });
         // L'email la manda il trigger sul database (vedi
         // 20261226_task_avvisi_dal_database.sql): cosi' parte anche quando la
@@ -745,13 +955,13 @@ async function updateStatus(taskId, newStatus) {
         await sb.db.insert('notifications', {
           user_id: task.created_by, type:'task_completed',
           title: 'Task completata: '+task.title,
-          link:'/tasks.html', entity_type:'task', entity_id:taskId
+          link:'/tasks.html?id='+taskId, entity_type:'task', entity_id:taskId
         }, { returning: false }).catch(()=>{});
         pushNotify({
           action: 'send_to_user', user_id: task.created_by,
           title: '✅ Task completata',
           message: myName + ' ha completato: ' + task.title,
-          url: 'https://portal.indubai.it/tasks.html'
+          url: 'https://portal.indubai.it/tasks.html?id=' + taskId
         });
         // L'email la manda il trigger sul database (vedi
         // 20261226_task_avvisi_dal_database.sql): cosi' parte anche quando la
@@ -778,7 +988,7 @@ async function updateStatus(taskId, newStatus) {
         await sb.db.insert('notifications', {
           user_id: task.assigned_to, type:'task_status_changed',
           title: 'Task aggiornata: '+task.title,
-          link:'/tasks.html', entity_type:'task', entity_id:taskId
+          link:'/tasks.html?id='+taskId, entity_type:'task', entity_id:taskId
         }, { returning: false }).catch(()=>{});
       }
     }
@@ -850,7 +1060,7 @@ async function saveTask() {
       await sb.db.insert('notifications', {
         user_id: data.assigned_to, type:'task_assigned',
         title: '📋 Nuova task: '+title, body: data.description?.substring(0,80)||'',
-        link:'/tasks.html', entity_type:'task', entity_id:result?.[0]?.id
+        link:'/tasks.html?id='+result?.[0]?.id, entity_type:'task', entity_id:result?.[0]?.id
       }, { returning: false }).catch(()=>{});
     }
     closeModal();
@@ -858,15 +1068,14 @@ async function saveTask() {
     ui.showToast('Task creata!','success');
     // Push OneSignal + Email — se c'è un assegnatario
     if (data.assigned_to) {
+      const taskId = result?.[0]?.id;
       const clientLabel = data.client_id ? ' · ' + (document.getElementById('t-client').selectedOptions[0]?.text || '') : '';
       pushNotify({
         action: 'send_to_user', user_id: data.assigned_to,
         title: '📋 Nuova task assegnata',
         message: title + clientLabel,
-        url: 'https://portal.indubai.it/tasks.html'
+        url: 'https://portal.indubai.it/tasks.html?id=' + taskId
       });
-      const taskId = result?.[0]?.id;
-      const dueLine = data.due_date ? `<tr style="background:#f9f9f9"><td style="padding:8px;color:#6b7280">Scadenza</td><td style="padding:8px;font-weight:600">${new Date(data.due_date).toLocaleDateString('it-IT',{day:'2-digit',month:'long',year:'numeric'})}</td></tr>` : '';
       // L'email la manda il trigger sul database (vedi
       // 20261226_task_avvisi_dal_database.sql): cosi' parte anche quando la
       // task arriva dal MCP o dall'API. Qui restano la notifica in-app e il push.
