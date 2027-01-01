@@ -7,8 +7,8 @@
  * Chi puo' chiedere cosa lo decide _shared/zoho/guardia.ts, che si prova da
  * sola; chi sta chiamando lo riconosce _shared/zoho/chi.ts.
  */
-import { decide } from '../_shared/zoho/guardia.ts';
-import { riconosci } from '../_shared/zoho/chi.ts';
+import { decide } from './guardia.ts';
+import { riconosci } from './chi.ts';
 
 const ZOHO_CLIENT_ID = Deno.env.get("ZOHO_CLIENT_ID")!;
 const ZOHO_CLIENT_SECRET = Deno.env.get("ZOHO_CLIENT_SECRET")!;
